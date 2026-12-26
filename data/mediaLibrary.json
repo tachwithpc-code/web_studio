@@ -1,0 +1,85 @@
+{
+  "videos": [
+    {
+      "id": "youtube-long-video",
+      "fileName": "create_a_for_youtube_long.mp4",
+      "src": "/media-library/videos/create_a_for_youtube_long.mp4",
+      "title": "Long-form YouTube Video",
+      "titleHi": "YouTube का लंबा वीडियो",
+      "description": "A creator video from the local video collection.",
+      "descriptionHi": "स्थानीय वीडियो संग्रह से एक क्रिएटर वीडियो।",
+      "category": "Creator Videos",
+      "date": "2026-12-20"
+    }
+  ],
+  "audio": [
+    {
+      "id": "audio-recording-20261224",
+      "fileName": "20261224_221633.mp3",
+      "src": "/media-library/audio/20261224_221633.mp3",
+      "title": "Audio Recording — 24 December 2026",
+      "titleHi": "ऑडियो रिकॉर्डिंग — 24 दिसंबर 2026",
+      "description": "An audio file from the local lesson collection.",
+      "descriptionHi": "स्थानीय पाठ संग्रह से एक ऑडियो फ़ाइल।",
+      "category": "Audio Lessons",
+      "date": "2026-12-24"
+    },
+    {
+      "id": "audio-recording-2",
+      "fileName": "5_6309987714435391524.mp3",
+      "src": "/media-library/audio/5_6309987714435391524.mp3",
+      "title": "Audio Recording 2",
+      "titleHi": "ऑडियो रिकॉर्डिंग 2",
+      "description": "An audio file from the local lesson collection.",
+      "descriptionHi": "स्थानीय पाठ संग्रह से एक ऑडियो फ़ाइल।",
+      "category": "Audio Lessons",
+      "date": "2026-12-24"
+    }
+  ],
+  "pdfs": [
+    {
+      "id": "ai-web-development-blueprint",
+      "fileName": "AI_Web_Development_Content_Creation_Business_Blueprint.pdf",
+      "src": "/media-library/pdfs/AI_Web_Development_Content_Creation_Business_Blueprint.pdf",
+      "title": "AI, Web Development & Content Creation Business Blueprint",
+      "titleHi": "AI, वेब डेवलपमेंट और कंटेंट क्रिएशन बिज़नेस ब्लूप्रिंट",
+      "description": "A PDF blueprint covering AI, web development, and content creation.",
+      "descriptionHi": "AI, वेब डेवलपमेंट और कंटेंट क्रिएशन पर PDF ब्लूप्रिंट।",
+      "category": "AI & Tech Skills",
+      "date": "2026-12-25"
+    },
+    {
+      "id": "ikigai-detailed-hindi-guide",
+      "fileName": "Ikigai_Detailed_Hindi_Guide.pdf",
+      "src": "/media-library/pdfs/Ikigai_Detailed_Hindi_Guide.pdf",
+      "title": "Ikigai — Detailed Hindi Guide",
+      "titleHi": "इकिगाई — विस्तृत हिंदी गाइड",
+      "description": "A detailed Hindi PDF guide about Ikigai.",
+      "descriptionHi": "इकिगाई पर विस्तृत हिंदी PDF गाइड।",
+      "category": "Book Summaries",
+      "date": "2026-12-25"
+    },
+    {
+      "id": "ikigai-hindi-summary",
+      "fileName": "Ikigai_Hindi_Summary.pdf",
+      "src": "/media-library/pdfs/Ikigai_Hindi_Summary.pdf",
+      "title": "Ikigai — Hindi Summary",
+      "titleHi": "इकिगाई — हिंदी सारांश",
+      "description": "A Hindi PDF summary about Ikigai.",
+      "descriptionHi": "इकिगाई पर हिंदी PDF सारांश।",
+      "category": "Book Summaries",
+      "date": "2026-12-25"
+    },
+    {
+      "id": "shared-pdf-resource",
+      "fileName": "share-1798184072885-1798184043.pdf",
+      "src": "/media-library/pdfs/share-1798184072885-1798184043.pdf",
+      "title": "Shared PDF Resource",
+      "titleHi": "साझा PDF संसाधन",
+      "description": "A PDF document from the local books collection.",
+      "descriptionHi": "स्थानीय किताबों के संग्रह से एक PDF दस्तावेज़।",
+      "category": "General Resources",
+      "date": "2026-12-25"
+    }
+  ]
+}
