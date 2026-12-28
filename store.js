@@ -129,6 +129,12 @@ function createSqliteStore({ db, voiceNotesDir, videoPlaylistDir }) {
       const updated = db.prepare("SELECT id, name, email, role, course_access, created_at FROM users WHERE id = ?").get(userId);
       return updated ? { ...safeUser(updated), createdAt: updated.created_at } : null;
     },
+    async updateUserPasswordHash(userId, passwordHash, revokeSessions = false) {
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, userId);
+      if (revokeSessions) {
+        db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+      }
+    },
 
     async getActiveEnrollmentIds(userId) {
       const now = new Date().toISOString();
@@ -466,6 +472,14 @@ function createSupabaseStore({ url, serviceRoleKey }) {
           .maybeSingle()
       );
       return updated ? { ...safeUser(updated), createdAt: updated.created_at } : null;
+    },
+    async updateUserPasswordHash(userId, passwordHash, revokeSessions = false) {
+      throwIfError(
+        await supabase.from("users").update({ password_hash: passwordHash }).eq("id", userId)
+      );
+      if (revokeSessions) {
+        throwIfError(await supabase.from("sessions").delete().eq("user_id", userId));
+      }
     },
 
     async getActiveEnrollmentIds(userId) {

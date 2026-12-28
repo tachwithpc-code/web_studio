@@ -10,8 +10,8 @@
   <link rel="preconnect" href="https://www.youtube-nocookie.com">
   <link rel="stylesheet" href="/style.css?v=14">
   <script src="/config.js?v=4" defer></script>
-  <script src="/translations.js?v=9" defer></script>
-  <script src="/app.js?v=17" defer></script>
+  <script src="/translations.js?v=10" defer></script>
+  <script src="/app.js?v=18" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip">मुख्य सामग्री पर जाएँ</a>
@@ -41,6 +41,7 @@
         <div class="account-chip" id="account-chip" hidden>
           <span class="avatar" id="account-avatar" aria-hidden="true">L</span>
           <span class="account-name" id="account-name"></span>
+          <button class="button button-quiet sign-out-button" id="change-password-open" type="button" data-i18n="password.changeOpen">पासवर्ड बदलें</button>
           <button class="button button-quiet sign-out-button" id="sign-out-button" type="button" data-i18n="auth.signOut">साइन आउट</button>
         </div>
       </div>
@@ -882,6 +883,39 @@
       </div>
       <p class="tour-transcript" data-i18n="tour.transcript">लक्ष्य चुनें। मुफ़्त कक्षा देखें। अपनी गति से सीखें। अपनी प्रगति देखें।</p>
     </div>
+  </dialog>
+
+  <dialog class="auth-dialog" id="admin-reset-dialog" aria-labelledby="admin-reset-title">
+    <form class="auth-card" id="admin-reset-form" method="dialog">
+      <button class="dialog-close" type="button" data-close-dialog="admin-reset-dialog" aria-label="विंडो बंद करें" data-i18n-aria-label="dialog.close">×</button>
+      <p class="eyebrow" data-i18n="voice.adminEyebrow">एडमिन कंट्रोल</p>
+      <h2 id="admin-reset-title" data-i18n="password.resetTitle">पासवर्ड रीसेट करें</h2>
+      <p class="auth-description" id="admin-reset-user-label"></p>
+      <label class="form-field">
+        <span data-i18n="password.newPassword">नया पासवर्ड (कम से कम 8 अक्षर)</span>
+        <input id="admin-reset-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+      </label>
+      <p class="form-error" id="admin-reset-error" role="alert" hidden></p>
+      <button class="button button-dark auth-submit" id="admin-reset-submit" type="submit" data-i18n="password.resetSave">नया पासवर्ड सेव करें</button>
+    </form>
+  </dialog>
+
+  <dialog class="auth-dialog" id="change-password-dialog" aria-labelledby="change-password-title">
+    <form class="auth-card" id="change-password-form" method="dialog">
+      <button class="dialog-close" type="button" data-close-dialog="change-password-dialog" aria-label="विंडो बंद करें" data-i18n-aria-label="dialog.close">×</button>
+      <p class="eyebrow" data-i18n="auth.welcomeBack">आपका खाता</p>
+      <h2 id="change-password-title" data-i18n="password.changeTitle">अपना पासवर्ड बदलें</h2>
+      <label class="form-field">
+        <span data-i18n="password.currentPassword">मौजूदा पासवर्ड</span>
+        <input id="change-current-password" name="currentPassword" type="password" autocomplete="current-password" minlength="8" maxlength="72" required>
+      </label>
+      <label class="form-field">
+        <span data-i18n="password.newPassword">नया पासवर्ड (कम से कम 8 अक्षर)</span>
+        <input id="change-new-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+      </label>
+      <p class="form-error" id="change-password-error" role="alert" hidden></p>
+      <button class="button button-dark auth-submit" id="change-password-submit" type="submit" data-i18n="password.changeSave">पासवर्ड अपडेट करें</button>
+    </form>
   </dialog>
 
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>

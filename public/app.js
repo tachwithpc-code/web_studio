@@ -31,6 +31,7 @@
     adminUsers: [],
     requireCourseConsent: false,
     adminAccessLoadFailed: false,
+    adminResetTarget: null,
     language: "hi",
     theme: "light",
     activeCategory: "All",
@@ -117,6 +118,19 @@
     adminRequireConsent: document.getElementById("admin-require-consent"),
     adminAccessStatus: document.getElementById("admin-access-status"),
     adminUserList: document.getElementById("admin-user-list"),
+    adminResetDialog: document.getElementById("admin-reset-dialog"),
+    adminResetForm: document.getElementById("admin-reset-form"),
+    adminResetUserLabel: document.getElementById("admin-reset-user-label"),
+    adminResetPassword: document.getElementById("admin-reset-password"),
+    adminResetError: document.getElementById("admin-reset-error"),
+    adminResetSubmit: document.getElementById("admin-reset-submit"),
+    changePasswordOpen: document.getElementById("change-password-open"),
+    changePasswordDialog: document.getElementById("change-password-dialog"),
+    changePasswordForm: document.getElementById("change-password-form"),
+    changeCurrentPassword: document.getElementById("change-current-password"),
+    changeNewPassword: document.getElementById("change-new-password"),
+    changePasswordError: document.getElementById("change-password-error"),
+    changePasswordSubmit: document.getElementById("change-password-submit"),
     pdfFilters: document.getElementById("pdf-filters"),
     videoFilters: document.getElementById("video-filters"),
     audioFilters: document.getElementById("audio-filters"),
@@ -1360,6 +1374,14 @@
           actions.append(btn);
         });
       }
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "button button-outline";
+      resetBtn.dataset.resetUserId = String(user.id);
+      resetBtn.dataset.resetUserEmail = user.email;
+      resetBtn.textContent = t("password.resetButton");
+      actions.append(resetBtn);
 
       row.append(info, actions);
       elements.adminUserList.append(row);
@@ -3115,6 +3137,66 @@
   }
 
   function bindEvents() {
+    elements.changePasswordOpen.addEventListener("click", () => {
+      elements.changePasswordForm.reset();
+      elements.changePasswordError.hidden = true;
+      elements.changePasswordDialog.showModal();
+      window.setTimeout(() => elements.changeCurrentPassword.focus(), 0);
+    });
+    elements.adminResetDialog.addEventListener("click", (event) => {
+      if (event.target === elements.adminResetDialog) elements.adminResetDialog.close();
+    });
+    elements.changePasswordDialog.addEventListener("click", (event) => {
+      if (event.target === elements.changePasswordDialog) elements.changePasswordDialog.close();
+    });
+    elements.adminResetForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!state.adminResetTarget) return;
+      elements.adminResetError.hidden = true;
+      elements.adminResetSubmit.disabled = true;
+      elements.adminResetSubmit.textContent = t("password.saving");
+      try {
+        await api(`/api/admin/users/${state.adminResetTarget.id}/password`, {
+          method: "PATCH",
+          body: JSON.stringify({ newPassword: elements.adminResetPassword.value })
+        });
+        const email = state.adminResetTarget.email;
+        state.adminResetTarget = null;
+        elements.adminResetForm.reset();
+        elements.adminResetDialog.close();
+        showToast(t("password.resetDone", { email }));
+      } catch (error) {
+        elements.adminResetError.textContent = error.message;
+        elements.adminResetError.hidden = false;
+      } finally {
+        elements.adminResetSubmit.disabled = false;
+        elements.adminResetSubmit.textContent = t("password.resetSave");
+      }
+    });
+    elements.changePasswordForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      elements.changePasswordError.hidden = true;
+      elements.changePasswordSubmit.disabled = true;
+      elements.changePasswordSubmit.textContent = t("password.saving");
+      try {
+        await api("/api/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword: elements.changeCurrentPassword.value,
+            newPassword: elements.changeNewPassword.value
+          })
+        });
+        elements.changePasswordForm.reset();
+        elements.changePasswordDialog.close();
+        showToast(t("password.changed"));
+      } catch (error) {
+        elements.changePasswordError.textContent = error.message;
+        elements.changePasswordError.hidden = false;
+      } finally {
+        elements.changePasswordSubmit.disabled = false;
+        elements.changePasswordSubmit.textContent = t("password.changeSave");
+      }
+    });
     elements.doubtSignInButton.addEventListener("click", () => openAuth("login"));
     elements.pdfSignInButton.addEventListener("click", () => openAuth("login"));
     elements.adminRequireConsent.addEventListener("change", async () => {
@@ -3135,6 +3217,19 @@
       }
     });
     elements.adminUserList.addEventListener("click", async (event) => {
+      const resetButton = event.target.closest("[data-reset-user-id]");
+      if (resetButton) {
+        state.adminResetTarget = {
+          id: Number(resetButton.dataset.resetUserId),
+          email: resetButton.dataset.resetUserEmail
+        };
+        elements.adminResetForm.reset();
+        elements.adminResetError.hidden = true;
+        elements.adminResetUserLabel.textContent = t("password.resetFor", { email: state.adminResetTarget.email });
+        elements.adminResetDialog.showModal();
+        window.setTimeout(() => elements.adminResetPassword.focus(), 0);
+        return;
+      }
       const button = event.target.closest("[data-access-user-id]");
       if (!button) return;
       const userId = Number(button.dataset.accessUserId);

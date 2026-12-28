@@ -752,3 +752,43 @@ test("admin course access consent restricts enrolled and new students until appr
   assert.equal(userList.body.requireCourseConsent, true);
   assert.ok(userList.body.users.every((user) => !("password_hash" in user)));
 });
+
+test("admin password reset and signed-in change password work securely", async () => {
+  const student = request.agent(app);
+  const reg = await student.post("/api/auth/register").send({
+    name: "Reset Student",
+    email: "reset-student@example.com",
+    password: "original-password-1"
+  }).expect(201);
+
+  await request(app).patch(`/api/admin/users/${reg.body.user.id}/password`).send({ newPassword: "new-password-2" }).expect(401);
+  await student.patch(`/api/admin/users/${reg.body.user.id}/password`).send({ newPassword: "new-password-2" }).expect(403);
+
+  const admin = request.agent(app);
+  const adminReg = await admin.post("/api/auth/register").send({
+    name: "Reset Admin",
+    email: "reset-admin@example.com",
+    password: "admin-password-1"
+  }).expect(201);
+  app.locals.db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminReg.body.user.id);
+
+  await admin.patch(`/api/admin/users/${reg.body.user.id}/password`).send({ newPassword: "short" }).expect(400);
+  await admin.patch(`/api/admin/users/${reg.body.user.id}/password`).send({ newPassword: "temp-password-2" }).expect(200);
+
+  // Old session was revoked and old password fails
+  assert.equal((await student.get("/api/me").expect(200)).body.user, null);
+  await student.post("/api/auth/login").send({ email: "reset-student@example.com", password: "original-password-1" }).expect(401);
+  await student.post("/api/auth/login").send({ email: "reset-student@example.com", password: "temp-password-2" }).expect(200);
+
+  // Self-service password change
+  await student.post("/api/auth/change-password").send({
+    currentPassword: "wrong-password",
+    newPassword: "final-password-3"
+  }).expect(401);
+  await student.post("/api/auth/change-password").send({
+    currentPassword: "temp-password-2",
+    newPassword: "final-password-3"
+  }).expect(200);
+  await student.post("/api/auth/logout").expect(200);
+  await student.post("/api/auth/login").send({ email: "reset-student@example.com", password: "final-password-3" }).expect(200);
+});

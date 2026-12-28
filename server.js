@@ -1203,6 +1203,48 @@ function createApp(options = {}) {
     return response.json({ user: updatedUser });
   });
 
+  app.patch("/api/admin/users/:userId/password", requireAdmin, async (request, response, next) => {
+    try {
+      const userId = Number(request.params.userId);
+      const newPassword = typeof request.body?.newPassword === "string" ? request.body.newPassword : "";
+      if (!Number.isSafeInteger(userId) || userId < 1) {
+        return response.status(404).json({ error: "User not found." });
+      }
+      if (newPassword.length < 8 || newPassword.length > 72) {
+        return response.status(400).json({ error: "Password must be between 8 and 72 characters." });
+      }
+      const target = await store.getUserById(userId);
+      if (!target) return response.status(404).json({ error: "User not found." });
+
+      const passwordHash = await bcrypt.hash(newPassword, 12);
+      const revokeSessions = Number(target.id) !== Number(request.user.id);
+      await store.updateUserPasswordHash(userId, passwordHash, revokeSessions);
+      return response.json({ ok: true, email: target.email });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  app.post("/api/auth/change-password", requireUser, authLimiter, async (request, response, next) => {
+    try {
+      const currentPassword = typeof request.body?.currentPassword === "string" ? request.body.currentPassword : "";
+      const newPassword = typeof request.body?.newPassword === "string" ? request.body.newPassword : "";
+      if (newPassword.length < 8 || newPassword.length > 72) {
+        return response.status(400).json({ error: "Password must be between 8 and 72 characters." });
+      }
+      const user = await store.getUserByEmail(request.user.email);
+      const valid = user ? await bcrypt.compare(currentPassword, user.password_hash) : false;
+      if (!valid) {
+        return response.status(401).json({ error: "Current password is incorrect." });
+      }
+      const passwordHash = await bcrypt.hash(newPassword, 12);
+      await store.updateUserPasswordHash(request.user.id, passwordHash, false);
+      return response.json({ ok: true });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   app.get("/api/courses/:courseId/lessons", requireCourseConsent, async (request, response) => {
     const course = findCourse(request.params.courseId);
     if (!course) return response.status(404).json({ error: "Course not found." });
