@@ -701,7 +701,9 @@
     const initials = getInitials(state.user.name);
     const isAdmin = state.user.role === "admin";
     elements.accountName.textContent = state.user.name;
-    elements.accountEmail.textContent = state.user.email;
+    elements.accountEmail.textContent = isAdmin
+      ? "Founder/CEO · The PCStudio"
+      : state.user.email;
     const setAvatarContent = (node) => {
       node.replaceChildren();
       if (isAdmin) {
