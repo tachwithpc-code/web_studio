@@ -132,8 +132,29 @@ test("editable policy content and dedicated policy page are served", async () =>
   }
 });
 
-test("media manifest maps to locally served video, audio, and PDF assets", async () => {
+test("media manifest keeps PDFs public and requires sign-in for video and audio assets", async () => {
+  const publicManifest = await browser.get("/api/media-library").expect(200);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(publicManifest.body).map(([type, entries]) => [type, entries.length])),
+    { videos: 0, audio: 0, pdfs: 4 }
+  );
+  for (const entry of publicManifest.body.pdfs) {
+    assert.equal(path.basename(entry.src), entry.fileName);
+    assert.ok(entry.src.startsWith("/media-library/pdfs/"));
+    const asset = await browser.head(entry.src).expect(200);
+    assert.match(asset.headers["content-type"], /^application\/pdf/);
+  }
+  await browser.head("/media-library/videos/create_a_for_youtube_long.mp4").expect(401);
+  await browser.head("/media-library/audio/20261224_221633.mp3").expect(401);
+
+  await browser.post("/api/auth/register").send({
+    name: "Media Student",
+    email: "media-student@example.com",
+    password: "a-strong-password"
+  }).expect(201);
+
   const response = await browser.get("/api/media-library").expect(200);
+  assert.equal(response.headers["cache-control"], "private, no-store");
   assert.deepEqual(
     Object.fromEntries(Object.entries(response.body).map(([type, entries]) => [type, entries.length])),
     { videos: 1, audio: 2, pdfs: 4 }
@@ -154,6 +175,10 @@ test("media manifest maps to locally served video, audio, and PDF assets", async
       assert.ok(entry.src.startsWith(`/media-library/${type}/`));
       const asset = await browser.head(entry.src).expect(200);
       assert.match(asset.headers["content-type"], mediaTypes[type]);
+      if (type !== "pdfs") {
+        assert.equal(asset.headers["cache-control"], "private, no-store");
+        assert.equal(asset.headers["x-content-type-options"], "nosniff");
+      }
     }
   }
 

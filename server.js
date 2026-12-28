@@ -694,7 +694,11 @@ function createApp(options = {}) {
   });
 
   app.get("/api/media-library", (request, response) => {
-    response.json(mediaLibrary);
+    if (!request.user) {
+      return response.json({ videos: [], audio: [], pdfs: mediaLibrary.pdfs });
+    }
+    response.set("Cache-Control", "private, no-store");
+    return response.json(mediaLibrary);
   });
 
   const voiceNoteUploadLimiter = rateLimit({
@@ -1336,8 +1340,13 @@ function createApp(options = {}) {
     }
   });
 
-  app.use("/media-library/videos", express.static(path.join(__dirname, "assets", "videso"), { index: false }));
-  app.use("/media-library/audio", express.static(path.join(__dirname, "assets", "auidos"), { index: false }));
+  const privateMediaHeaders = (request, response, next) => {
+    response.set("Cache-Control", "private, no-store");
+    response.set("X-Content-Type-Options", "nosniff");
+    return next();
+  };
+  app.use("/media-library/videos", requireUser, privateMediaHeaders, express.static(path.join(__dirname, "assets", "videso"), { index: false }));
+  app.use("/media-library/audio", requireUser, privateMediaHeaders, express.static(path.join(__dirname, "assets", "auidos"), { index: false }));
   app.use("/media-library/pdfs", express.static(path.join(__dirname, "assets", "books-pdf"), { index: false }));
   app.use(express.static(path.join(__dirname, "public"), { index: "index.html" }));
   app.use("/api", (request, response) => response.status(404).json({ error: "API endpoint not found." }));
