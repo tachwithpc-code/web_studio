@@ -560,6 +560,7 @@ function createApp(options = {}) {
   app.locals.db = db;
   app.locals.close = () => db.close();
   app.disable("x-powered-by");
+  app.set("trust proxy", 1);
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -1385,9 +1386,15 @@ function recordCapturedPayment(db, orderId, paymentId, amount, currency) {
 
 if (require.main === module) {
   const app = createApp();
-  const port = Number.parseInt(process.env.PORT || "3000", 10);
-  const server = app.listen(port, () => {
-    console.log(`LearnLoop is ready at http://localhost:${port}`);
+  const port = Number.parseInt(process.env.PORT, 10) || 3000;
+  const host = process.env.HOST || "0.0.0.0";
+  const server = app.listen(port, host, () => {
+    console.log(`The PCStudio is ready on http://${host}:${port} (PORT=${process.env.PORT || "default"})`);
+  });
+  server.on("error", (error) => {
+    console.error("Server failed to start:", error);
+    app.locals.close();
+    process.exit(1);
   });
   const shutdown = () => server.close(() => {
     app.locals.close();
