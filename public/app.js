@@ -702,8 +702,23 @@
     const isAdmin = state.user.role === "admin";
     elements.accountName.textContent = state.user.name;
     elements.accountEmail.textContent = state.user.email;
-    elements.accountAvatar.textContent = initials;
-    elements.accountMenuAvatar.textContent = initials;
+    const setAvatarContent = (node) => {
+      node.replaceChildren();
+      if (isAdmin) {
+        const img = document.createElement("img");
+        img.className = "avatar-photo";
+        img.src = "/media/admin-profile-avatar.png?v=1";
+        img.alt = state.user.name;
+        img.addEventListener("error", () => {
+          node.textContent = initials;
+        }, { once: true });
+        node.append(img);
+      } else {
+        node.textContent = initials;
+      }
+    };
+    setAvatarContent(elements.accountAvatar);
+    setAvatarContent(elements.accountMenuAvatar);
     elements.accountRoleBadge.textContent = t(isAdmin ? "adminAccess.adminRole" : "adminAccess.studentRole");
     elements.accountRoleBadge.className = `admin-access-badge ${isAdmin ? "is-approved" : "is-pending"}`;
     if (isAdmin) {

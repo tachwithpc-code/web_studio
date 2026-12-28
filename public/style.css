@@ -913,26 +913,35 @@ html.js [data-reveal]:not(.is-visible) { opacity: 0; transform: translateY(18px)
 .admin-user-actions .button { min-height: 30px; padding-inline: 10px; font-size: 10px; }
 /* Profile Dropdown Menu */
 .account-menu-wrap { position: relative; padding: 0; border: 0; background: transparent; gap: 0; }
-.avatar-button { display: inline-grid; padding: 2px; border: 2px solid transparent; border-radius: 999px; background: transparent; cursor: pointer; transition: border-color .18s ease, transform .18s ease; }
-.avatar-button:hover, .avatar-button[aria-expanded="true"] { border-color: var(--green); transform: scale(1.04); }
+.avatar-button { display: inline-grid; padding: 2px; border: 2px solid rgba(55, 102, 81, .35); border-radius: 999px; background: transparent; cursor: pointer; transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.avatar-button:hover, .avatar-button[aria-expanded="true"] { border-color: var(--green); transform: scale(1.05); box-shadow: 0 4px 12px rgba(25, 58, 43, .22); }
 .avatar-button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.account-menu { position: absolute; z-index: 40; top: calc(100% + 10px); right: 0; width: min(280px, calc(100vw - 24px)); overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 18px 42px rgba(15, 28, 20, .16); }
-.account-menu-header { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 11px; padding: 14px; border-bottom: 1px solid var(--line); background: #f6f8f4; }
-.account-menu-avatar { width: 42px; height: 42px; font-size: 15px; }
-.account-menu-identity { min-width: 0; display: grid; gap: 2px; }
-.account-menu-identity strong { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
-.account-menu-identity > span { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.account-menu-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
-.account-menu-actions { display: grid; gap: 2px; padding: 6px; }
-.account-menu-item { display: flex; width: 100%; align-items: center; justify-content: flex-start; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.avatar { overflow: hidden; }
+.avatar-photo { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; border-radius: 999px; }
+.account-menu { position: absolute; z-index: 40; top: calc(100% + 10px); right: 0; width: min(320px, calc(100vw - 24px)); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); box-shadow: 0 22px 48px rgba(15, 28, 20, .2); }
+.account-menu-banner { position: relative; background: linear-gradient(110deg, rgba(13, 30, 22, .88) 0%, rgba(16, 36, 27, .62) 56%, rgba(16, 36, 27, .34) 100%), url("/media/admin-profile-banner.svg") center / cover no-repeat; border-bottom: 1px solid rgba(232, 213, 168, .28); }
+.account-menu-header { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 13px; padding: 20px 16px 18px; }
+.account-menu-avatar { width: 64px; height: 64px; font-size: 20px; border: 2.5px solid #e8d5a8; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); background: #1c3f30; color: #f3f7f2; }
+.account-menu-identity { min-width: 0; display: grid; gap: 3px; }
+.account-menu-identity strong { font-size: 15px; line-height: 1.25; color: #f7faf6; text-shadow: 0 1px 4px rgba(0, 0, 0, .45); overflow-wrap: anywhere; }
+.account-menu-identity > span { font-size: 11px; color: rgba(233, 243, 235, .88); text-shadow: 0 1px 3px rgba(0, 0, 0, .4); overflow-wrap: anywhere; }
+.account-menu-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.account-menu-banner .admin-access-badge.is-approved { background: rgba(232, 213, 168, .92); color: #163024; }
+.account-menu-banner .admin-access-badge.is-pending { background: rgba(247, 238, 213, .95); color: #6c4909; }
+.account-menu-banner .admin-access-badge.is-blocked { background: rgba(251, 230, 228, .95); color: #8c261f; }
+.account-menu-actions { display: grid; gap: 2px; padding: 8px; }
+.account-menu-item { display: flex; width: 100%; align-items: center; justify-content: flex-start; padding: 10px 13px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; }
 .account-menu-item:hover, .account-menu-item:focus-visible { background: #edf4ee; outline: none; }
-.account-menu-item.is-danger { color: #9c2b23; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 3px; padding-top: 11px; }
+.account-menu-item.is-danger { color: #9c2b23; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; padding-top: 11px; }
 .account-menu-item.is-danger:hover, .account-menu-item.is-danger:focus-visible { background: #fdf0ee; }
 @media (max-width: 620px) {
-  .account-menu { right: auto; left: 0; }
+  .account-menu { position: fixed; top: auto; right: 12px; left: 12px; bottom: 14px; width: auto; max-width: 440px; margin-inline: auto; z-index: 60; }
+  .account-menu-header { grid-template-columns: 58px minmax(0, 1fr); padding: 18px 15px 16px; }
+  .account-menu-avatar { width: 58px; height: 58px; }
 }
-:root[data-theme="dark"] .account-menu { border-color: var(--line); background: #19231c; box-shadow: 0 18px 42px rgba(0, 0, 0, .48); }
-:root[data-theme="dark"] .account-menu-header { border-color: var(--line); background: #141d17; }
+:root[data-theme="dark"] .avatar-button { border-color: rgba(232, 213, 168, .35); }
+:root[data-theme="dark"] .avatar-button:hover, :root[data-theme="dark"] .avatar-button[aria-expanded="true"] { border-color: #e8d5a8; }
+:root[data-theme="dark"] .account-menu { border-color: #314739; background: #16211a; box-shadow: 0 22px 48px rgba(0, 0, 0, .55); }
 :root[data-theme="dark"] .account-menu-item:hover, :root[data-theme="dark"] .account-menu-item:focus-visible { background: #223227; }
 :root[data-theme="dark"] .account-menu-item.is-danger { color: #ffb9b0; border-color: var(--line); }
 :root[data-theme="dark"] .account-menu-item.is-danger:hover, :root[data-theme="dark"] .account-menu-item.is-danger:focus-visible { background: #38211f; }
