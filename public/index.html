@@ -8,10 +8,10 @@
   <title>The PCStudio — अपनी गति से सीखें</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://www.youtube-nocookie.com">
-  <link rel="stylesheet" href="/style.css?v=17">
+  <link rel="stylesheet" href="/style.css?v=18">
   <script src="/config.js?v=4" defer></script>
-  <script src="/translations.js?v=12" defer></script>
-  <script src="/app.js?v=22" defer></script>
+  <script src="/translations.js?v=13" defer></script>
+  <script src="/app.js?v=23" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip">मुख्य सामग्री पर जाएँ</a>
@@ -919,15 +919,9 @@
 
   <dialog class="profile-hub-dialog" id="account-menu-dialog" aria-labelledby="account-name">
     <div class="profile-hub-sheet">
-      <div class="profile-hub-topbar">
-        <span class="profile-hub-brand">The PCStudio</span>
-        <button class="dialog-close profile-hub-close" type="button" data-close-dialog="account-menu-dialog" aria-label="प्रोफ़ाइल बंद करें" data-i18n-aria-label="profile.closeMenu">×</button>
-      </div>
-
-      <p class="profile-hub-greeting" id="account-greeting"></p>
-
-      <div class="account-menu-banner profile-hub-banner">
-        <div class="account-menu-header profile-hub-hero">
+      <div class="account-menu-banner">
+        <button class="dialog-close profile-banner-close" type="button" data-close-dialog="account-menu-dialog" aria-label="प्रोफ़ाइल बंद करें" data-i18n-aria-label="profile.closeMenu">×</button>
+        <div class="account-menu-header">
           <span class="avatar account-menu-avatar" id="account-menu-avatar" aria-hidden="true">L</span>
           <div class="account-menu-identity">
             <strong id="account-name"></strong>
@@ -940,48 +934,11 @@
         </div>
       </div>
 
-      <div class="profile-hub-grid" role="navigation" aria-label="त्वरित शॉर्टकट" data-i18n-aria-label="profile.shortcuts">
-        <a class="profile-tile" href="#courses" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">🎓</span>
-          <span data-i18n="profile.tileCourses">कोर्स</span>
-        </a>
-        <a class="profile-tile" href="#free-classes" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">▶</span>
-          <span data-i18n="profile.tileFree">मुफ़्त कक्षाएँ</span>
-        </a>
-        <a class="profile-tile" href="#pdf-library" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">▤</span>
-          <span data-i18n="profile.tilePdfs">किताबें व PDF</span>
-        </a>
-        <a class="profile-tile" href="#daily-videos" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">🎬</span>
-          <span data-i18n="profile.tileVideos">वीडियो प्लेलिस्ट</span>
-        </a>
-        <a class="profile-tile" href="#audio-library" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">♫</span>
-          <span data-i18n="profile.tileVoice">वॉइस नोट्स</span>
-        </a>
-        <a class="profile-tile" href="#doubt-session" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">💬</span>
-          <span data-i18n="profile.tileDoubts">डाउट सेशन</span>
-        </a>
-        <button class="profile-tile" type="button" data-action="my-learning" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">↗</span>
-          <span data-i18n="menu.myLearning">मेरी पढ़ाई</span>
-        </button>
-        <button class="profile-tile" id="account-admin-link" type="button" hidden>
-          <span class="profile-tile-icon" aria-hidden="true">🛡</span>
-          <span data-i18n="profile.manageUsers">यूज़र कंट्रोल</span>
-        </button>
-        <a class="profile-tile" data-config-link="WHATSAPP_LINK" target="_blank" rel="noopener noreferrer" data-profile-jump>
-          <span class="profile-tile-icon" aria-hidden="true">☎</span>
-          <span data-i18n="profile.tileContact">WhatsApp</span>
-        </a>
-      </div>
-
-      <div class="profile-hub-footer">
-        <button class="button button-outline" id="change-password-open" type="button" data-i18n="password.changeOpen">पासवर्ड बदलें</button>
-        <button class="button button-outline profile-signout-btn" id="sign-out-button" type="button" data-i18n="auth.signOut">साइन आउट</button>
+      <div class="account-menu-actions">
+        <button class="account-menu-item" type="button" data-action="my-learning" data-profile-jump data-i18n="menu.myLearning">मेरी पढ़ाई</button>
+        <button class="account-menu-item" id="account-admin-link" type="button" data-i18n="profile.manageUsers" hidden>यूज़र एक्सेस कंट्रोल</button>
+        <button class="account-menu-item" id="change-password-open" type="button" data-i18n="password.changeOpen">पासवर्ड बदलें</button>
+        <button class="account-menu-item is-danger" id="sign-out-button" type="button" data-i18n="auth.signOut">साइन आउट</button>
       </div>
     </div>
   </dialog>

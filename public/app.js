@@ -248,7 +248,6 @@
     accountChip: document.getElementById("account-chip"),
     accountMenuToggle: document.getElementById("account-menu-toggle"),
     accountMenu: document.getElementById("account-menu-dialog"),
-    accountGreeting: document.getElementById("account-greeting"),
     accountMenuAvatar: document.getElementById("account-menu-avatar"),
     accountName: document.getElementById("account-name"),
     accountEmail: document.getElementById("account-email"),
@@ -702,9 +701,6 @@
     const initials = getInitials(state.user.name);
     const isAdmin = state.user.role === "admin";
     elements.accountName.textContent = state.user.name;
-    if (elements.accountGreeting) {
-      elements.accountGreeting.textContent = t("profile.greeting", { name: state.user.name });
-    }
     elements.accountEmail.textContent = isAdmin
       ? "Founder/CEO · The PCStudio"
       : state.user.email;
