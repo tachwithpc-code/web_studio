@@ -8,10 +8,10 @@
   <title>The PCStudio — अपनी गति से सीखें</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://www.youtube-nocookie.com">
-  <link rel="stylesheet" href="/style.css?v=13">
+  <link rel="stylesheet" href="/style.css?v=14">
   <script src="/config.js?v=4" defer></script>
-  <script src="/translations.js?v=8" defer></script>
-  <script src="/app.js?v=16" defer></script>
+  <script src="/translations.js?v=9" defer></script>
+  <script src="/app.js?v=17" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip">मुख्य सामग्री पर जाएँ</a>
@@ -267,21 +267,27 @@
         <div>
           <p class="eyebrow" data-i18n="media.pdfEyebrow">पढ़ें और सीखें</p>
           <h2 data-i18n="media.pdfTitle">किताबें और PDF</h2>
-          <p class="section-intro" data-i18n="media.pdfDescription">गाइड और बुक समरी को ब्राउज़ करें, प्रीव्यू करें या डाउनलोड करें।</p>
+          <p class="section-intro" data-i18n="media.pdfDescription">गाइड और बुक समरी को ब्राउज़ करें, प्रीव्यू करें या डाउनलोड करें। एक्सेस और डाउनलोड के लिए साइन इन ज़रूरी है।</p>
         </div>
       </div>
-      <div class="media-toolbar">
-        <label class="search-box media-search-box">
-          <span class="sr-only" data-i18n="media.pdfSearchLabel">PDF खोजें</span>
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="pdf-search" type="search" autocomplete="off" placeholder="किताबों और PDF में खोजें..." data-i18n-placeholder="media.pdfSearchPlaceholder">
-        </label>
-        <div class="category-list media-filters" id="pdf-filters" role="group" aria-label="PDF श्रेणी के अनुसार छाँटें" data-i18n-aria-label="media.pdfFilterLabel"></div>
+      <div class="doubt-auth-gate pdf-auth-gate" id="pdf-auth-gate">
+        <p data-i18n="media.pdfSignInRequired">किताबें और PDF देखने या डाउनलोड करने के लिए पहले साइन इन / रजिस्टर करें।</p>
+        <button class="button button-dark" id="pdf-sign-in" type="button" data-i18n="doubts.signIn">साइन इन करें</button>
       </div>
-      <div class="media-grid" id="pdf-grid" aria-live="polite">
-        <p class="loading-message" data-i18n="media.loading">मीडिया लाइब्रेरी लोड हो रही है…</p>
+      <div class="pdf-workspace" id="pdf-workspace" hidden>
+        <div class="media-toolbar">
+          <label class="search-box media-search-box">
+            <span class="sr-only" data-i18n="media.pdfSearchLabel">PDF खोजें</span>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="pdf-search" type="search" autocomplete="off" placeholder="किताबों और PDF में खोजें..." data-i18n-placeholder="media.pdfSearchPlaceholder">
+          </label>
+          <div class="category-list media-filters" id="pdf-filters" role="group" aria-label="PDF श्रेणी के अनुसार छाँटें" data-i18n-aria-label="media.pdfFilterLabel"></div>
+        </div>
+        <div class="media-grid" id="pdf-grid" aria-live="polite">
+          <p class="loading-message" data-i18n="media.loading">मीडिया लाइब्रेरी लोड हो रही है…</p>
+        </div>
+        <p class="empty-state media-empty-state" id="pdf-empty" hidden></p>
       </div>
-      <p class="empty-state media-empty-state" id="pdf-empty" hidden></p>
     </section>
 
     <section class="media-section video-playlist-section section-shell" id="daily-videos" data-reveal>
@@ -509,6 +515,22 @@
         </div>
         <a class="text-action desktop-link" href="#all-courses"><span data-i18n="courses.all">सभी कोर्स देखें</span> <span aria-hidden="true">→</span></a>
       </div>
+      <div class="course-consent-banner" id="course-consent-banner" role="status" hidden></div>
+      <section class="admin-access-panel" id="admin-access-panel" aria-labelledby="admin-access-title" hidden>
+        <div class="admin-access-head">
+          <div>
+            <p class="eyebrow" data-i18n="voice.adminEyebrow">एडमिन कंट्रोल</p>
+            <h3 id="admin-access-title" data-i18n="adminAccess.title">यूज़र कोर्स एक्सेस कंट्रोल</h3>
+            <p class="admin-access-subtitle" data-i18n="adminAccess.description">तय करें कि कौन-सा यूज़र कोर्स खरीद या खोल सकता है। बिना लॉगिन और आपकी मंज़ूरी के प्रतिबंधित यूज़र कोर्स एक्सेस नहीं कर पाएगा।</p>
+          </div>
+          <label class="admin-consent-toggle">
+            <input id="admin-require-consent" type="checkbox">
+            <span data-i18n="adminAccess.requireConsent">नए साइन-अप के लिए एडमिन मंज़ूरी ज़रूरी रखें</span>
+          </label>
+        </div>
+        <p class="voice-load-status" id="admin-access-status" role="status" aria-live="polite"></p>
+        <ul class="admin-user-list" id="admin-user-list"></ul>
+      </section>
       <div class="course-toolbar" id="all-courses">
         <div class="category-list" id="category-list" role="group" aria-label="श्रेणी के अनुसार कोर्स छाँटें" data-i18n-aria-label="courses.filter"></div>
       </div>

@@ -298,7 +298,8 @@ function openDatabase(databasePath) {
       email TEXT NOT NULL UNIQUE,
       password_hash TEXT NOT NULL,
       created_at TEXT NOT NULL,
-      role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin'))
+      role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
+      course_access TEXT NOT NULL DEFAULT 'approved' CHECK (course_access IN ('pending', 'approved', 'blocked'))
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
@@ -338,6 +339,9 @@ function openDatabase(databasePath) {
   const userColumns = db.prepare("PRAGMA table_info(users)").all();
   if (!userColumns.some((column) => column.name === "role")) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin'))");
+  }
+  if (!userColumns.some((column) => column.name === "course_access")) {
+    db.exec("ALTER TABLE users ADD COLUMN course_access TEXT NOT NULL DEFAULT 'approved' CHECK (course_access IN ('pending', 'approved', 'blocked'))");
   }
   db.exec(`
     CREATE TABLE IF NOT EXISTS doubts (
@@ -489,7 +493,21 @@ function openDatabase(databasePath) {
 
 function safeUser(row) {
   if (!row) return null;
-  return { id: row.id, name: row.name, email: row.email, role: row.role };
+  const courseAccess = row.role === "admin"
+    ? "approved"
+    : (row.course_access || row.courseAccess || "approved");
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    courseAccess
+  };
+}
+
+function getRequireCourseConsent(db) {
+  const row = db.prepare("SELECT value FROM app_meta WHERE key = 'require_course_consent'").get();
+  return row?.value === "1";
 }
 
 function getActiveEnrollments(db, userId) {
@@ -626,7 +644,7 @@ function createApp(options = {}) {
 
     const tokenHash = hashToken(token);
     const row = db.prepare(`
-      SELECT users.id, users.name, users.email, users.role, sessions.expires_at
+      SELECT users.id, users.name, users.email, users.role, users.course_access, sessions.expires_at
       FROM sessions JOIN users ON users.id = sessions.user_id
       WHERE sessions.token_hash = ?
     `).get(tokenHash);
@@ -663,6 +681,17 @@ function createApp(options = {}) {
     return next();
   }
 
+  function requireCourseConsent(request, response, next) {
+    if (!request.user) return response.status(401).json({ error: "Sign in to continue." });
+    if (request.user.role !== "admin" && request.user.courseAccess !== "approved") {
+      const errorMessage = request.user.courseAccess === "blocked"
+        ? "Your course access has been restricted by the administrator."
+        : "Your course access is waiting for administrator approval.";
+      return response.status(403).json({ error: errorMessage });
+    }
+    return next();
+  }
+
   function setSessionCookie(response, token) {
     const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
     response.setHeader(
@@ -693,10 +722,7 @@ function createApp(options = {}) {
     response.json({ demoClasses });
   });
 
-  app.get("/api/media-library", (request, response) => {
-    if (!request.user) {
-      return response.json({ videos: [], audio: [], pdfs: mediaLibrary.pdfs });
-    }
+  app.get("/api/media-library", requireUser, (request, response) => {
     response.set("Cache-Control", "private, no-store");
     return response.json(mediaLibrary);
   });
@@ -1169,10 +1195,11 @@ function createApp(options = {}) {
 
       const passwordHash = await bcrypt.hash(password, 12);
       const createdAt = new Date().toISOString();
+      const initialCourseAccess = getRequireCourseConsent(db) ? "pending" : "approved";
       let result;
       try {
-        result = db.prepare("INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)")
-          .run(name, email, passwordHash, createdAt);
+        result = db.prepare("INSERT INTO users (name, email, password_hash, created_at, course_access) VALUES (?, ?, ?, ?, ?)")
+          .run(name, email, passwordHash, createdAt, initialCourseAccess);
       } catch (error) {
         if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
           return response.status(409).json({ error: "An account with that email already exists." });
@@ -1182,7 +1209,7 @@ function createApp(options = {}) {
 
       issueSession(result.lastInsertRowid, response);
       return response.status(201).json({
-        user: safeUser({ id: result.lastInsertRowid, name, email, role: "student" })
+        user: safeUser({ id: result.lastInsertRowid, name, email, role: "student", course_access: initialCourseAccess })
       });
     } catch (error) {
       return next(error);
@@ -1194,7 +1221,7 @@ function createApp(options = {}) {
       const body = request.body || {};
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const password = typeof body.password === "string" ? body.password : "";
-      const user = db.prepare("SELECT id, name, email, password_hash, role FROM users WHERE email = ?").get(email);
+      const user = db.prepare("SELECT id, name, email, password_hash, role, course_access FROM users WHERE email = ?").get(email);
       const valid = user ? await bcrypt.compare(password, user.password_hash) : false;
       if (!valid) return response.status(401).json({ error: "Email or password is incorrect." });
 
@@ -1226,7 +1253,55 @@ function createApp(options = {}) {
     return response.json({ user: request.user, courses: myCourses });
   });
 
-  app.get("/api/courses/:courseId/lessons", requireUser, (request, response) => {
+  app.get("/api/admin/users", requireAdmin, (request, response) => {
+    response.set("Cache-Control", "private, no-store");
+    const rows = db.prepare(`
+      SELECT id, name, email, role, course_access, created_at
+      FROM users
+      ORDER BY role DESC, created_at DESC, id DESC
+    `).all();
+    return response.json({
+      requireCourseConsent: getRequireCourseConsent(db),
+      users: rows.map((row) => ({
+        ...safeUser(row),
+        createdAt: row.created_at
+      }))
+    });
+  });
+
+  app.patch("/api/admin/settings/course-consent", requireAdmin, (request, response) => {
+    if (typeof request.body?.requireCourseConsent !== "boolean") {
+      return response.status(400).json({ error: "Provide a valid consent setting." });
+    }
+    const value = request.body.requireCourseConsent ? "1" : "0";
+    db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('require_course_consent', ?)").run(value);
+    return response.json({ requireCourseConsent: request.body.requireCourseConsent });
+  });
+
+  app.patch("/api/admin/users/:userId/course-access", requireAdmin, (request, response) => {
+    const userId = Number(request.params.userId);
+    const courseAccess = request.body?.courseAccess;
+    if (!Number.isSafeInteger(userId) || userId < 1) {
+      return response.status(404).json({ error: "User not found." });
+    }
+    if (!["approved", "pending", "blocked"].includes(courseAccess)) {
+      return response.status(400).json({ error: "Choose a valid course access status." });
+    }
+    const target = db.prepare("SELECT id, name, email, role, course_access, created_at FROM users WHERE id = ?").get(userId);
+    if (!target) return response.status(404).json({ error: "User not found." });
+    if (target.role === "admin") {
+      return response.status(400).json({ error: "Administrator course access cannot be restricted." });
+    }
+    db.prepare("UPDATE users SET course_access = ? WHERE id = ?").run(courseAccess, userId);
+    return response.json({
+      user: {
+        ...safeUser({ ...target, course_access: courseAccess }),
+        createdAt: target.created_at
+      }
+    });
+  });
+
+  app.get("/api/courses/:courseId/lessons", requireCourseConsent, (request, response) => {
     const course = findCourse(request.params.courseId);
     if (!course) return response.status(404).json({ error: "Course not found." });
     if (!hasActiveEnrollment(db, request.user.id, course.id)) {
@@ -1241,7 +1316,7 @@ function createApp(options = {}) {
     });
   });
 
-  app.post("/api/lessons/:lessonId/complete", requireUser, (request, response) => {
+  app.post("/api/lessons/:lessonId/complete", requireCourseConsent, (request, response) => {
     const course = courses.find((item) => item.lessons.some((lesson) => lesson.id === request.params.lessonId));
     if (!course) return response.status(404).json({ error: "Lesson not found." });
     if (!hasActiveEnrollment(db, request.user.id, course.id)) {
@@ -1258,7 +1333,7 @@ function createApp(options = {}) {
     return response.json({ completed: true, completedLessons: completed, totalLessons: total });
   });
 
-  app.post("/api/payments/order", requireUser, async (request, response, next) => {
+  app.post("/api/payments/order", requireCourseConsent, async (request, response, next) => {
     try {
       const course = findCourse(request.body?.courseId);
       if (!course) return response.status(404).json({ error: "Course not found." });
@@ -1347,7 +1422,7 @@ function createApp(options = {}) {
   };
   app.use("/media-library/videos", requireUser, privateMediaHeaders, express.static(path.join(__dirname, "assets", "videso"), { index: false }));
   app.use("/media-library/audio", requireUser, privateMediaHeaders, express.static(path.join(__dirname, "assets", "auidos"), { index: false }));
-  app.use("/media-library/pdfs", express.static(path.join(__dirname, "assets", "books-pdf"), { index: false }));
+  app.use("/media-library/pdfs", requireUser, privateMediaHeaders, express.static(path.join(__dirname, "assets", "books-pdf"), { index: false }));
   app.use(express.static(path.join(__dirname, "public"), { index: "index.html" }));
   app.use("/api", (request, response) => response.status(404).json({ error: "API endpoint not found." }));
   app.use((error, request, response, next) => {

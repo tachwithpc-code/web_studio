@@ -28,6 +28,9 @@
     videoPlaylist: [],
     videoActiveId: null,
     videoLoadFailed: false,
+    adminUsers: [],
+    requireCourseConsent: false,
+    adminAccessLoadFailed: false,
     language: "hi",
     theme: "light",
     activeCategory: "All",
@@ -106,6 +109,14 @@
     emptyCoursesFreeLink: document.getElementById("empty-courses-free-link"),
     demoGrid: document.getElementById("demo-grid"),
     pdfGrid: document.getElementById("pdf-grid"),
+    pdfGate: document.getElementById("pdf-auth-gate"),
+    pdfSignInButton: document.getElementById("pdf-sign-in"),
+    pdfWorkspace: document.getElementById("pdf-workspace"),
+    courseConsentBanner: document.getElementById("course-consent-banner"),
+    adminAccessPanel: document.getElementById("admin-access-panel"),
+    adminRequireConsent: document.getElementById("admin-require-consent"),
+    adminAccessStatus: document.getElementById("admin-access-status"),
+    adminUserList: document.getElementById("admin-user-list"),
     pdfFilters: document.getElementById("pdf-filters"),
     videoFilters: document.getElementById("video-filters"),
     audioFilters: document.getElementById("audio-filters"),
@@ -482,9 +493,12 @@
       renderDoubts();
       renderVoicePlaylist();
       renderVideoPlaylist();
+      renderAdminAccessPanel();
     } else {
       renderVoiceAccess();
       renderVideoAccess();
+      renderPdfAccess();
+      renderCourseConsentUI();
     }
     if (state.activeCourse) {
       document.getElementById("player-course-category").textContent = getCategoryLabel(state.activeCourse.category);
@@ -653,6 +667,8 @@
     renderDoubtAccess();
     renderVoiceAccess();
     renderVideoAccess();
+    renderPdfAccess();
+    renderCourseConsentUI();
     if (!signedIn) return;
     elements.accountName.textContent = state.user.name;
     elements.accountAvatar.textContent = getInitials(state.user.name);
@@ -1264,7 +1280,121 @@
     });
   }
 
+  function renderPdfAccess() {
+    const signedIn = Boolean(state.user);
+    if (elements.pdfGate) elements.pdfGate.hidden = signedIn;
+    if (elements.pdfWorkspace) elements.pdfWorkspace.hidden = !signedIn;
+    if (!signedIn) {
+      if (elements.pdfPreviewDialog?.open) elements.pdfPreviewDialog.close();
+      if (elements.pdfGrid) {
+        elements.pdfGrid.replaceChildren();
+        delete elements.pdfGrid.dataset.mediaRendered;
+      }
+      if (elements.pdfFilters) {
+        elements.pdfFilters.replaceChildren();
+        delete elements.pdfFilters.dataset.language;
+      }
+      if (elements.pdfEmpty) elements.pdfEmpty.hidden = true;
+    }
+  }
+
+  function renderCourseConsentUI() {
+    const signedIn = Boolean(state.user);
+    const isAdmin = signedIn && state.user.role === "admin";
+    if (elements.adminAccessPanel) elements.adminAccessPanel.hidden = !isAdmin;
+    if (!elements.courseConsentBanner) return;
+
+    if (signedIn && !isAdmin && state.user.courseAccess && state.user.courseAccess !== "approved") {
+      const blocked = state.user.courseAccess === "blocked";
+      elements.courseConsentBanner.hidden = false;
+      elements.courseConsentBanner.classList.toggle("is-blocked", blocked);
+      elements.courseConsentBanner.textContent = t(
+        blocked ? "adminAccess.studentBlockedBanner" : "adminAccess.studentPendingBanner"
+      );
+    } else {
+      elements.courseConsentBanner.hidden = true;
+      elements.courseConsentBanner.textContent = "";
+    }
+  }
+
+  function renderAdminAccessPanel() {
+    if (!elements.adminAccessPanel || !state.user || state.user.role !== "admin") return;
+    elements.adminRequireConsent.checked = Boolean(state.requireCourseConsent);
+    elements.adminAccessStatus.textContent = state.adminAccessLoadFailed ? t("adminAccess.loadFailed") : "";
+    elements.adminUserList.replaceChildren();
+
+    state.adminUsers.forEach((user) => {
+      const row = document.createElement("li");
+      row.className = "admin-user-row";
+
+      const info = document.createElement("div");
+      info.className = "admin-user-info";
+      const name = document.createElement("span");
+      name.className = "admin-user-name";
+      name.textContent = `${user.name} · ${t(user.role === "admin" ? "adminAccess.adminRole" : "adminAccess.studentRole")}`;
+      const email = document.createElement("span");
+      email.className = "admin-user-email";
+      email.textContent = user.email;
+      info.append(name, email);
+
+      const actions = document.createElement("div");
+      actions.className = "admin-user-actions";
+      const badge = document.createElement("span");
+      badge.className = `admin-access-badge is-${user.courseAccess}`;
+      badge.textContent = t(`adminAccess.${user.courseAccess}`);
+      actions.append(badge);
+
+      if (user.role !== "admin") {
+        [
+          { value: "approved", key: "adminAccess.approve", cls: "button-dark" },
+          { value: "pending", key: "adminAccess.setPending", cls: "button-outline" },
+          { value: "blocked", key: "adminAccess.block", cls: "button-outline voice-track-delete" }
+        ].forEach((opt) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `button ${opt.cls}`;
+          btn.dataset.accessUserId = String(user.id);
+          btn.dataset.accessValue = opt.value;
+          btn.disabled = user.courseAccess === opt.value;
+          btn.textContent = t(opt.key);
+          actions.append(btn);
+        });
+      }
+
+      row.append(info, actions);
+      elements.adminUserList.append(row);
+    });
+  }
+
+  async function loadAdminUsers() {
+    if (!state.user || state.user.role !== "admin") {
+      state.adminUsers = [];
+      state.adminAccessLoadFailed = false;
+      renderCourseConsentUI();
+      return;
+    }
+    state.adminAccessLoadFailed = false;
+    elements.adminAccessStatus.textContent = t("adminAccess.loading");
+    try {
+      const result = await api("/api/admin/users");
+      state.requireCourseConsent = Boolean(result.requireCourseConsent);
+      state.adminUsers = Array.isArray(result.users) ? result.users : [];
+      renderAdminAccessPanel();
+    } catch (error) {
+      console.error("Could not load admin users.", error);
+      state.adminAccessLoadFailed = true;
+      renderAdminAccessPanel();
+    }
+  }
+
   async function loadMediaLibrary() {
+    if (!state.user) {
+      state.mediaLibrary = null;
+      state.mediaLibraryError = false;
+      renderPdfAccess();
+      renderContentManagerState();
+      return;
+    }
     try {
       const result = await api("/api/media-library");
       if (!result || !Object.keys(mediaSections).every((type) => Array.isArray(result[type]))) {
@@ -2941,7 +3071,7 @@
       await refreshMyCourses();
       await refreshCatalog();
       updateAccountUI();
-      await Promise.all([loadDoubts(), loadVoiceNotes(), loadVideoPlaylist()]);
+      await Promise.all([loadMediaLibrary(), loadDoubts(), loadVoiceNotes(), loadVideoPlaylist(), loadAdminUsers()]);
       elements.authDialog.close();
       showToast(t("toast.welcome", {
         suffix: state.user.name ? `, ${state.user.name.split(/\s+/)[0]}` : ""
@@ -2986,6 +3116,44 @@
 
   function bindEvents() {
     elements.doubtSignInButton.addEventListener("click", () => openAuth("login"));
+    elements.pdfSignInButton.addEventListener("click", () => openAuth("login"));
+    elements.adminRequireConsent.addEventListener("change", async () => {
+      const nextValue = elements.adminRequireConsent.checked;
+      elements.adminRequireConsent.disabled = true;
+      try {
+        const result = await api("/api/admin/settings/course-consent", {
+          method: "PATCH",
+          body: JSON.stringify({ requireCourseConsent: nextValue })
+        });
+        state.requireCourseConsent = Boolean(result.requireCourseConsent);
+        showToast(t(state.requireCourseConsent ? "adminAccess.settingOn" : "adminAccess.settingOff"));
+      } catch (error) {
+        elements.adminRequireConsent.checked = !nextValue;
+        showToast(error.message, true);
+      } finally {
+        elements.adminRequireConsent.disabled = false;
+      }
+    });
+    elements.adminUserList.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-access-user-id]");
+      if (!button) return;
+      const userId = Number(button.dataset.accessUserId);
+      const courseAccess = button.dataset.accessValue;
+      button.disabled = true;
+      try {
+        const result = await api(`/api/admin/users/${userId}/course-access`, {
+          method: "PATCH",
+          body: JSON.stringify({ courseAccess })
+        });
+        const idx = state.adminUsers.findIndex((entry) => entry.id === userId);
+        if (idx >= 0 && result.user) state.adminUsers[idx] = result.user;
+        renderAdminAccessPanel();
+        showToast(t("adminAccess.updated", { email: result.user?.email || "" }));
+      } catch (error) {
+        button.disabled = false;
+        showToast(error.message, true);
+      }
+    });
     elements.voiceSignInButton.addEventListener("click", () => openAuth("login"));
     elements.videoSignInButton.addEventListener("click", () => openAuth("login"));
     elements.videoPlayToggle.addEventListener("click", () => {
@@ -3334,6 +3502,9 @@
         state.videoPlaylist = [];
         state.videoActiveId = null;
         state.videoLoadFailed = false;
+        state.mediaLibrary = null;
+        state.adminUsers = [];
+        state.adminAccessLoadFailed = false;
         clearDoubtImagePreview();
         clearVoiceRecording();
         updateAccountUI();
@@ -3406,8 +3577,11 @@
       renderDemoClasses();
       renderMyCourses();
       updateAccountUI();
-      await loadMediaLibrary();
-      if (state.user) await Promise.all([loadDoubts(), loadVoiceNotes(), loadVideoPlaylist()]);
+      if (state.user) {
+        await Promise.all([loadMediaLibrary(), loadDoubts(), loadVoiceNotes(), loadVideoPlaylist(), loadAdminUsers()]);
+      } else {
+        renderPdfAccess();
+      }
     } catch (error) {
       elements.courseGrid.replaceChildren();
       showToast(t("toast.loadFailed", { error: error.message }), true);

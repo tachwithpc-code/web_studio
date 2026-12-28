@@ -132,18 +132,9 @@ test("editable policy content and dedicated policy page are served", async () =>
   }
 });
 
-test("media manifest keeps PDFs public and requires sign-in for video and audio assets", async () => {
-  const publicManifest = await browser.get("/api/media-library").expect(200);
-  assert.deepEqual(
-    Object.fromEntries(Object.entries(publicManifest.body).map(([type, entries]) => [type, entries.length])),
-    { videos: 0, audio: 0, pdfs: 4 }
-  );
-  for (const entry of publicManifest.body.pdfs) {
-    assert.equal(path.basename(entry.src), entry.fileName);
-    assert.ok(entry.src.startsWith("/media-library/pdfs/"));
-    const asset = await browser.head(entry.src).expect(200);
-    assert.match(asset.headers["content-type"], /^application\/pdf/);
-  }
+test("media manifest requires sign-in for PDF, video, and audio assets", async () => {
+  await browser.get("/api/media-library").expect(401);
+  await browser.head("/media-library/pdfs/Ikigai_Hindi_Summary.pdf").expect(401);
   await browser.head("/media-library/videos/create_a_for_youtube_long.mp4").expect(401);
   await browser.head("/media-library/audio/20261224_221633.mp3").expect(401);
 
@@ -175,10 +166,8 @@ test("media manifest keeps PDFs public and requires sign-in for video and audio 
       assert.ok(entry.src.startsWith(`/media-library/${type}/`));
       const asset = await browser.head(entry.src).expect(200);
       assert.match(asset.headers["content-type"], mediaTypes[type]);
-      if (type !== "pdfs") {
-        assert.equal(asset.headers["cache-control"], "private, no-store");
-        assert.equal(asset.headers["x-content-type-options"], "nosniff");
-      }
+      assert.equal(asset.headers["cache-control"], "private, no-store");
+      assert.equal(asset.headers["x-content-type-options"], "nosniff");
     }
   }
 
@@ -704,4 +693,61 @@ test("video playlist requires sign-in, seeds creator video, enforces admin uploa
   await admin.delete(`/api/video-playlist/${newId}`).expect(200);
   const afterDelete = await student.get("/api/video-playlist").expect(200);
   assert.equal(afterDelete.body.videos.length, 1);
+});
+
+test("admin course access consent restricts enrolled and new students until approved", async () => {
+  await browser.get("/api/admin/users").expect(401);
+  await browser.patch("/api/admin/settings/course-consent").send({ requireCourseConsent: true }).expect(401);
+
+  const student = request.agent(app);
+  const studentReg = await student.post("/api/auth/register").send({
+    name: "Consent Student",
+    email: "consent-student@example.com",
+    password: "a-strong-password"
+  }).expect(201);
+  assert.equal(studentReg.body.user.courseAccess, "approved");
+
+  app.locals.db.prepare(`
+    INSERT INTO enrollments (user_id, course_id, payment_id, enrolled_at)
+    VALUES (?, 'web-design', 'consent-pay', ?)
+  `).run(studentReg.body.user.id, new Date().toISOString());
+
+  await student.get("/api/courses/web-design/lessons").expect(200);
+  await student.get("/api/admin/users").expect(403);
+  await student.patch(`/api/admin/users/${studentReg.body.user.id}/course-access`).send({ courseAccess: "blocked" }).expect(403);
+
+  const admin = request.agent(app);
+  const adminReg = await admin.post("/api/auth/register").send({
+    name: "Access Admin",
+    email: "access-admin@example.com",
+    password: "a-strong-password"
+  }).expect(201);
+  app.locals.db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminReg.body.user.id);
+
+  // Admin cannot restrict an admin account
+  await admin.patch(`/api/admin/users/${adminReg.body.user.id}/course-access`).send({ courseAccess: "blocked" }).expect(400);
+
+  // Blocking a specific student immediately blocks lessons, progress, and orders
+  await admin.patch(`/api/admin/users/${studentReg.body.user.id}/course-access`).send({ courseAccess: "blocked" }).expect(200);
+  await student.get("/api/courses/web-design/lessons").expect(403);
+  await student.post("/api/lessons/web-design-01/complete").expect(403);
+  await student.post("/api/payments/order").send({ courseId: "python" }).expect(403);
+
+  // Enable approval mode for new sign-ups
+  await admin.patch("/api/admin/settings/course-consent").send({ requireCourseConsent: true }).expect(200);
+  const newStudent = request.agent(app);
+  const newReg = await newStudent.post("/api/auth/register").send({
+    name: "New Waiting Student",
+    email: "waiting@example.com",
+    password: "a-strong-password"
+  }).expect(201);
+  assert.equal(newReg.body.user.courseAccess, "pending");
+  await newStudent.post("/api/payments/order").send({ courseId: "python" }).expect(403);
+
+  // Approving restores access
+  await admin.patch(`/api/admin/users/${studentReg.body.user.id}/course-access`).send({ courseAccess: "approved" }).expect(200);
+  await student.get("/api/courses/web-design/lessons").expect(200);
+  const userList = await admin.get("/api/admin/users").expect(200);
+  assert.equal(userList.body.requireCourseConsent, true);
+  assert.ok(userList.body.users.every((user) => !("password_hash" in user)));
 });
