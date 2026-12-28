@@ -43,7 +43,8 @@ test.after(() => {
 test("health and course catalog are available without exposing lesson media", async () => {
   const health = await browser.get("/api/health");
   assert.equal(health.status, 200);
-  assert.deepEqual(health.body, { ok: true });
+  assert.equal(health.body.ok, true);
+  assert.equal(health.body.storage, "sqlite");
 
   const catalog = await browser.get("/api/courses?q=python");
   assert.equal(catalog.status, 200);

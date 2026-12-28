@@ -10,6 +10,7 @@ const Database = require("better-sqlite3");
 const { rateLimit } = require("express-rate-limit");
 const Razorpay = require("razorpay");
 const mediaLibrary = require("./data/mediaLibrary.json");
+const { createSqliteStore, createSupabaseStore } = require("./store");
 const {
   courses,
   categories,
@@ -556,7 +557,16 @@ function createRazorpayClient() {
   return new Razorpay({ key_id: keyId, key_secret: keySecret });
 }
 
-function createApp(options = {}) {
+function createStoreFromOptions(options = {}) {
+  if (options.store) return options.store;
+  const useSupabase = !options.db && !options.dbPath &&
+    Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  if (useSupabase) {
+    return createSupabaseStore({
+      url: process.env.SUPABASE_URL.trim(),
+      serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY.trim()
+    });
+  }
   const db = options.db || openDatabase(options.dbPath);
   const voiceNotesDir = path.resolve(
     options.voiceNotesDir || (
@@ -565,7 +575,6 @@ function createApp(options = {}) {
         : path.join(__dirname, "data", "voice-notes")
     )
   );
-  const seedAudioDir = path.resolve(__dirname, "assets", "auidos");
   const videoPlaylistDir = path.resolve(
     options.videoPlaylistDir || (
       db.name && db.name !== ":memory:"
@@ -573,10 +582,17 @@ function createApp(options = {}) {
         : path.join(__dirname, "data", "video-playlist")
     )
   );
+  return createSqliteStore({ db, voiceNotesDir, videoPlaylistDir });
+}
+
+function createApp(options = {}) {
+  const store = createStoreFromOptions(options);
+  const seedAudioDir = path.resolve(__dirname, "assets", "auidos");
   const seedVideoDir = path.resolve(__dirname, "assets", "videso");
   const app = express();
-  app.locals.db = db;
-  app.locals.close = () => db.close();
+  app.locals.store = store;
+  app.locals.db = store.db;
+  app.locals.close = () => store.close();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(helmet({
@@ -597,7 +613,7 @@ function createApp(options = {}) {
     crossOriginEmbedderPolicy: false
   }));
 
-  app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "64kb" }), (request, response, next) => {
+  app.post("/api/payments/webhook", express.raw({ type: "application/json", limit: "64kb" }), async (request, response, next) => {
     const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
     if (!secret) return response.status(503).json({ error: "Payment webhook is not configured." });
     if (!Buffer.isBuffer(request.body)) return response.status(400).json({ error: "Webhook payload must be JSON." });
@@ -612,7 +628,7 @@ function createApp(options = {}) {
       if (event.event === "payment.captured") {
         const payment = event.payload?.payment?.entity;
         if (payment?.order_id && payment?.id) {
-          recordCapturedPayment(db, payment.order_id, payment.id, payment.amount, payment.currency);
+          await recordCapturedPaymentWithStore(store, payment.order_id, payment.id, payment.amount, payment.currency);
         }
       }
       return response.sendStatus(204);
@@ -638,26 +654,21 @@ function createApp(options = {}) {
     return parser(request, response, next);
   });
 
-  app.use((request, response, next) => {
+  app.use(async (request, response, next) => {
     const token = readCookie(request, SESSION_COOKIE);
     if (!token) return next();
 
-    const tokenHash = hashToken(token);
-    const row = db.prepare(`
-      SELECT users.id, users.name, users.email, users.role, users.course_access, sessions.expires_at
-      FROM sessions JOIN users ON users.id = sessions.user_id
-      WHERE sessions.token_hash = ?
-    `).get(tokenHash);
-
-    if (!row) return next();
-    if (row.expires_at <= Date.now()) {
-      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+    try {
+      const tokenHash = hashToken(token);
+      const user = await store.getSessionUser(tokenHash);
+      if (user) {
+        request.user = user;
+        request.sessionTokenHash = tokenHash;
+      }
       return next();
+    } catch (error) {
+      return next(error);
     }
-
-    request.user = safeUser(row);
-    request.sessionTokenHash = tokenHash;
-    return next();
   });
 
   const authLimiter = rateLimit({
@@ -668,7 +679,7 @@ function createApp(options = {}) {
     message: { error: "Too many sign-in attempts. Please try again in a few minutes." }
   });
 
-  app.get("/api/health", (request, response) => response.json({ ok: true }));
+  app.get("/api/health", (request, response) => response.json({ ok: true, storage: store.kind }));
 
   function requireUser(request, response, next) {
     if (!request.user) return response.status(401).json({ error: "Sign in to continue." });
@@ -700,11 +711,10 @@ function createApp(options = {}) {
     );
   }
 
-  function issueSession(userId, response) {
+  async function issueSession(userId, response) {
     const token = crypto.randomBytes(32).toString("base64url");
     const expiresAt = Date.now() + SESSION_LIFETIME_SECONDS * 1000;
-    db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-      .run(hashToken(token), userId, expiresAt);
+    await store.createSession(hashToken(token), userId, expiresAt);
     setSessionCookie(response, token);
   }
 
@@ -735,32 +745,46 @@ function createApp(options = {}) {
     message: { error: "Too many voice note uploads. Please try again later." }
   });
 
-  app.get("/api/voice-notes", requireUser, (request, response) => {
+  app.get("/api/voice-notes", requireUser, async (request, response) => {
     response.set("Cache-Control", "private, no-store");
-    const rows = db.prepare(`
-      SELECT id, title, title_hi, description, description_hi, category, playlist_name,
-        note_date, file_name, source_kind, mime_type, size_bytes, created_at
-      FROM voice_notes
-      ORDER BY note_date DESC, created_at DESC, id DESC
-    `).all();
-    return response.json({ voiceNotes: rows.map(toPublicVoiceNote) });
+    const voiceNotes = await store.listVoiceNotes();
+    return response.json({ voiceNotes });
   });
 
-  app.get("/api/voice-notes/:voiceNoteId/audio", requireUser, (request, response) => {
+  app.get("/api/voice-notes/:voiceNoteId/audio", requireUser, async (request, response) => {
     const voiceNoteId = Number(request.params.voiceNoteId);
     if (!Number.isSafeInteger(voiceNoteId) || voiceNoteId < 1) {
       return response.status(404).json({ error: "Voice note not found." });
     }
-    const note = db.prepare("SELECT * FROM voice_notes WHERE id = ?").get(voiceNoteId);
+    const note = await store.getVoiceNoteById(voiceNoteId);
     if (!note) return response.status(404).json({ error: "Voice note not found." });
 
-    const baseDir = note.source_kind === "seed" ? seedAudioDir : voiceNotesDir;
-    const safeFileName = path.basename(note.storage_key);
-    const filePath = path.resolve(baseDir, safeFileName);
-    if (!filePath.startsWith(`${baseDir}${path.sep}`)) {
-      return response.status(404).json({ error: "Voice note not found." });
+    if (note.source_kind === "seed") {
+      const safeFileName = path.basename(note.storage_key);
+      const filePath = path.resolve(seedAudioDir, safeFileName);
+      if (!filePath.startsWith(`${seedAudioDir}${path.sep}`)) {
+        return response.status(404).json({ error: "Voice note not found." });
+      }
+      return sendMediaFileWithRange(
+        request,
+        response,
+        filePath,
+        note.mime_type || "audio/mpeg",
+        "Audio file is unavailable."
+      );
     }
 
+    const target = await store.getVoiceNoteMediaTarget(note);
+    if (target.type === "redirect") {
+      response.set("Cache-Control", "private, no-store");
+      response.set("X-Content-Type-Options", "nosniff");
+      return response.redirect(302, target.url);
+    }
+    const safeFileName = path.basename(target.storageKey);
+    const filePath = path.resolve(target.dir, safeFileName);
+    if (!filePath.startsWith(`${target.dir}${path.sep}`)) {
+      return response.status(404).json({ error: "Voice note not found." });
+    }
     return sendMediaFileWithRange(
       request,
       response,
@@ -770,7 +794,7 @@ function createApp(options = {}) {
     );
   });
 
-  app.post("/api/voice-notes", requireAdmin, voiceNoteUploadLimiter, (request, response) => {
+  app.post("/api/voice-notes", requireAdmin, voiceNoteUploadLimiter, async (request, response) => {
     const buffer = request.body;
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
       return response.status(400).json({ error: "Choose an audio file to upload." });
@@ -803,63 +827,29 @@ function createApp(options = {}) {
       });
     }
 
-    fs.mkdirSync(voiceNotesDir, { recursive: true });
-    const storageKey = `${crypto.randomUUID()}${detected.ext}`;
-    const filePath = path.join(voiceNotesDir, storageKey);
-    const displayFileName = sanitizeVoiceNoteFileName(rawFileName, detected.ext);
-    const createdAt = new Date().toISOString();
-
-    fs.writeFileSync(filePath, buffer);
-    try {
-      const result = db.prepare(`
-        INSERT INTO voice_notes (
-          title, title_hi, description, description_hi, category, playlist_name,
-          note_date, file_name, storage_key, source_kind, mime_type, size_bytes, uploaded_by, created_at
-        ) VALUES (?, NULL, ?, NULL, ?, 'Voice Note Playlist', ?, ?, ?, 'upload', ?, ?, ?, ?)
-      `).run(
-        title,
-        description,
-        category,
-        noteDate,
-        displayFileName,
-        storageKey,
-        detected.mimeType,
-        buffer.length,
-        request.user.id,
-        createdAt
-      );
-      const inserted = db.prepare("SELECT * FROM voice_notes WHERE id = ?").get(result.lastInsertRowid);
-      return response.status(201).json({ voiceNote: toPublicVoiceNote(inserted) });
-    } catch (error) {
-      try {
-        fs.unlinkSync(filePath);
-      } catch {
-        // Ignore cleanup failure when reporting the database error.
-      }
-      throw error;
-    }
+    const voiceNote = await store.createVoiceNote({
+      title,
+      description,
+      category,
+      noteDate,
+      displayFileName: sanitizeVoiceNoteFileName(rawFileName, detected.ext),
+      ext: detected.ext,
+      mimeType: detected.mimeType,
+      buffer,
+      userId: request.user.id,
+      createdAt: new Date().toISOString()
+    });
+    return response.status(201).json({ voiceNote });
   });
 
-  app.delete("/api/voice-notes/:voiceNoteId", requireAdmin, (request, response) => {
+  app.delete("/api/voice-notes/:voiceNoteId", requireAdmin, async (request, response) => {
     const voiceNoteId = Number(request.params.voiceNoteId);
     if (!Number.isSafeInteger(voiceNoteId) || voiceNoteId < 1) {
       return response.status(404).json({ error: "Voice note not found." });
     }
-    const note = db.prepare("SELECT * FROM voice_notes WHERE id = ?").get(voiceNoteId);
+    const note = await store.getVoiceNoteById(voiceNoteId);
     if (!note) return response.status(404).json({ error: "Voice note not found." });
-
-    db.prepare("DELETE FROM voice_notes WHERE id = ?").run(voiceNoteId);
-    if (note.source_kind === "upload") {
-      const safeFileName = path.basename(note.storage_key);
-      const filePath = path.resolve(voiceNotesDir, safeFileName);
-      if (filePath.startsWith(`${voiceNotesDir}${path.sep}`)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch {
-          // Ignore missing file on disk so stale rows can still be removed.
-        }
-      }
-    }
+    await store.deleteVoiceNote(note);
     return response.json({ ok: true });
   });
 
@@ -871,32 +861,46 @@ function createApp(options = {}) {
     message: { error: "Too many video uploads. Please try again later." }
   });
 
-  app.get("/api/video-playlist", requireUser, (request, response) => {
+  app.get("/api/video-playlist", requireUser, async (request, response) => {
     response.set("Cache-Control", "private, no-store");
-    const rows = db.prepare(`
-      SELECT id, title, title_hi, description, description_hi, category, playlist_name,
-        video_date, file_name, source_kind, mime_type, size_bytes, created_at
-      FROM video_playlist
-      ORDER BY video_date DESC, created_at DESC, id DESC
-    `).all();
-    return response.json({ videos: rows.map(toPublicVideoItem) });
+    const videos = await store.listVideos();
+    return response.json({ videos });
   });
 
-  app.get("/api/video-playlist/:videoId/video", requireUser, (request, response) => {
+  app.get("/api/video-playlist/:videoId/video", requireUser, async (request, response) => {
     const videoId = Number(request.params.videoId);
     if (!Number.isSafeInteger(videoId) || videoId < 1) {
       return response.status(404).json({ error: "Video not found." });
     }
-    const item = db.prepare("SELECT * FROM video_playlist WHERE id = ?").get(videoId);
+    const item = await store.getVideoById(videoId);
     if (!item) return response.status(404).json({ error: "Video not found." });
 
-    const baseDir = item.source_kind === "seed" ? seedVideoDir : videoPlaylistDir;
-    const safeFileName = path.basename(item.storage_key);
-    const filePath = path.resolve(baseDir, safeFileName);
-    if (!filePath.startsWith(`${baseDir}${path.sep}`)) {
-      return response.status(404).json({ error: "Video not found." });
+    if (item.source_kind === "seed") {
+      const safeFileName = path.basename(item.storage_key);
+      const filePath = path.resolve(seedVideoDir, safeFileName);
+      if (!filePath.startsWith(`${seedVideoDir}${path.sep}`)) {
+        return response.status(404).json({ error: "Video not found." });
+      }
+      return sendMediaFileWithRange(
+        request,
+        response,
+        filePath,
+        item.mime_type || "video/mp4",
+        "Video file is unavailable."
+      );
     }
 
+    const target = await store.getVideoMediaTarget(item);
+    if (target.type === "redirect") {
+      response.set("Cache-Control", "private, no-store");
+      response.set("X-Content-Type-Options", "nosniff");
+      return response.redirect(302, target.url);
+    }
+    const safeFileName = path.basename(target.storageKey);
+    const filePath = path.resolve(target.dir, safeFileName);
+    if (!filePath.startsWith(`${target.dir}${path.sep}`)) {
+      return response.status(404).json({ error: "Video not found." });
+    }
     return sendMediaFileWithRange(
       request,
       response,
@@ -906,13 +910,15 @@ function createApp(options = {}) {
     );
   });
 
-  app.post("/api/video-playlist", requireAdmin, videoUploadLimiter, (request, response) => {
+  app.post("/api/video-playlist", requireAdmin, videoUploadLimiter, async (request, response) => {
     const buffer = request.body;
+    const maxBytes = store.maxVideoBytes || VIDEO_MAX_BYTES;
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
       return response.status(400).json({ error: "Choose a video file to upload." });
     }
-    if (buffer.length > VIDEO_MAX_BYTES) {
-      return response.status(413).json({ error: "The video file is too large. Maximum size is 150 MB." });
+    if (buffer.length > maxBytes) {
+      return response.status(413).json({ error: `The video file is too large. Maximum size is ${maxMb} MB.` });
     }
 
     const title = decodeHeaderValue(request, "x-video-title");
@@ -935,67 +941,33 @@ function createApp(options = {}) {
     const detected = detectVideoExtension(rawFileName, request.get("content-type"));
     if (!detected || !isValidVideoBuffer(buffer, detected.ext)) {
       return response.status(400).json({
-        error: "Choose a valid video file (MP4, M4V, WebM, MOV, or OGV) up to 150 MB."
+        error: `Choose a valid video file (MP4, M4V, WebM, MOV, or OGV) up to ${maxMb} MB.`
       });
     }
 
-    fs.mkdirSync(videoPlaylistDir, { recursive: true });
-    const storageKey = `${crypto.randomUUID()}${detected.ext}`;
-    const filePath = path.join(videoPlaylistDir, storageKey);
-    const displayFileName = sanitizeVoiceNoteFileName(rawFileName, detected.ext);
-    const createdAt = new Date().toISOString();
-
-    fs.writeFileSync(filePath, buffer);
-    try {
-      const result = db.prepare(`
-        INSERT INTO video_playlist (
-          title, title_hi, description, description_hi, category, playlist_name,
-          video_date, file_name, storage_key, source_kind, mime_type, size_bytes, uploaded_by, created_at
-        ) VALUES (?, NULL, ?, NULL, ?, 'Video Playlist', ?, ?, ?, 'upload', ?, ?, ?, ?)
-      `).run(
-        title,
-        description,
-        category,
-        videoDate,
-        displayFileName,
-        storageKey,
-        detected.mimeType,
-        buffer.length,
-        request.user.id,
-        createdAt
-      );
-      const inserted = db.prepare("SELECT * FROM video_playlist WHERE id = ?").get(result.lastInsertRowid);
-      return response.status(201).json({ video: toPublicVideoItem(inserted) });
-    } catch (error) {
-      try {
-        fs.unlinkSync(filePath);
-      } catch {
-        // Ignore cleanup failure when reporting the database error.
-      }
-      throw error;
-    }
+    const video = await store.createVideo({
+      title,
+      description,
+      category,
+      videoDate,
+      displayFileName: sanitizeVoiceNoteFileName(rawFileName, detected.ext),
+      ext: detected.ext,
+      mimeType: detected.mimeType,
+      buffer,
+      userId: request.user.id,
+      createdAt: new Date().toISOString()
+    });
+    return response.status(201).json({ video });
   });
 
-  app.delete("/api/video-playlist/:videoId", requireAdmin, (request, response) => {
+  app.delete("/api/video-playlist/:videoId", requireAdmin, async (request, response) => {
     const videoId = Number(request.params.videoId);
     if (!Number.isSafeInteger(videoId) || videoId < 1) {
       return response.status(404).json({ error: "Video not found." });
     }
-    const item = db.prepare("SELECT * FROM video_playlist WHERE id = ?").get(videoId);
+    const item = await store.getVideoById(videoId);
     if (!item) return response.status(404).json({ error: "Video not found." });
-
-    db.prepare("DELETE FROM video_playlist WHERE id = ?").run(videoId);
-    if (item.source_kind === "upload") {
-      const safeFileName = path.basename(item.storage_key);
-      const filePath = path.resolve(videoPlaylistDir, safeFileName);
-      if (filePath.startsWith(`${videoPlaylistDir}${path.sep}`)) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch {
-          // Ignore missing file on disk so stale rows can still be removed.
-        }
-      }
-    }
+    await store.deleteVideo(item);
     return response.json({ ok: true });
   });
 
@@ -1007,64 +979,13 @@ function createApp(options = {}) {
     message: { error: "Too many doubt submissions. Please try again later." }
   });
 
-  app.get("/api/doubts", requireUser, (request, response) => {
+  app.get("/api/doubts", requireUser, async (request, response) => {
     response.set("Cache-Control", "private, no-store");
-    const rows = request.user.role === "admin"
-      ? db.prepare(`
-        SELECT doubts.id, doubts.user_id, doubts.topic, doubts.question, doubts.status,
-          doubts.created_at, doubts.updated_at, doubts.image_mime_type IS NOT NULL AS has_image,
-          users.name AS author_name
-        FROM doubts JOIN users ON users.id = doubts.user_id
-        ORDER BY doubts.created_at DESC
-      `).all()
-      : db.prepare(`
-        SELECT doubts.id, doubts.user_id, doubts.topic, doubts.question, doubts.status,
-          doubts.created_at, doubts.updated_at, doubts.image_mime_type IS NOT NULL AS has_image,
-          users.name AS author_name
-        FROM doubts JOIN users ON users.id = doubts.user_id
-        WHERE doubts.status = 'answered' OR doubts.user_id = ?
-        ORDER BY doubts.created_at DESC
-      `).all(request.user.id);
-    if (rows.length === 0) return response.json({ doubts: [] });
-
-    const placeholders = rows.map(() => "?").join(", ");
-    const replies = db.prepare(`
-      SELECT doubt_replies.id, doubt_replies.doubt_id, doubt_replies.user_id,
-        doubt_replies.message, doubt_replies.created_at, users.name AS author_name, users.role AS author_role
-      FROM doubt_replies JOIN users ON users.id = doubt_replies.user_id
-      WHERE doubt_replies.doubt_id IN (${placeholders})
-      ORDER BY doubt_replies.created_at, doubt_replies.id
-    `).all(...rows.map((row) => row.id));
-    const repliesByDoubt = new Map();
-    for (const reply of replies) {
-      const list = repliesByDoubt.get(reply.doubt_id) || [];
-      list.push({
-        id: reply.id,
-        message: reply.message,
-        createdAt: reply.created_at,
-        isOfficial: reply.author_role === "admin",
-        authorName: request.user.role === "admin" ? reply.author_name : null
-      });
-      repliesByDoubt.set(reply.doubt_id, list);
-    }
-
-    return response.json({
-      doubts: rows.map((row) => ({
-        id: row.id,
-        topic: row.topic,
-        question: row.question,
-        status: row.status,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        isMine: row.user_id === request.user.id,
-        authorName: request.user.role === "admin" || row.user_id === request.user.id ? row.author_name : null,
-        imageUrl: row.has_image ? `/api/doubts/${row.id}/image` : null,
-        replies: repliesByDoubt.get(row.id) || []
-      }))
-    });
+    const doubts = await store.listDoubts(request.user);
+    return response.json({ doubts });
   });
 
-  app.post("/api/doubts", requireUser, doubtSubmissionLimiter, (request, response) => {
+  app.post("/api/doubts", requireUser, doubtSubmissionLimiter, async (request, response) => {
     const body = request.body || {};
     const topic = typeof body.topic === "string" ? body.topic.trim() : "";
     const question = typeof body.question === "string" ? body.question.trim() : "";
@@ -1079,42 +1000,29 @@ function createApp(options = {}) {
       return response.status(400).json({ error: "The image must be a valid PNG, JPEG, or WebP no larger than 1 MB." });
     }
 
-    const now = new Date().toISOString();
-    const result = db.prepare(`
-      INSERT INTO doubts (user_id, topic, question, status, created_at, updated_at, image_mime_type, image_data)
-      VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
-    `).run(
-      request.user.id,
+    const id = await store.createDoubt({
+      userId: request.user.id,
       topic,
       question,
-      now,
-      now,
-      image?.mimeType || null,
-      image?.data || null
-    );
-    return response.status(201).json({ id: result.lastInsertRowid });
+      image,
+      now: new Date().toISOString()
+    });
+    return response.status(201).json({ id });
   });
 
-  app.get("/api/doubts/:doubtId/image", requireUser, (request, response) => {
+  app.get("/api/doubts/:doubtId/image", requireUser, async (request, response) => {
     const doubtId = Number(request.params.doubtId);
     if (!Number.isSafeInteger(doubtId) || doubtId < 1) {
       return response.status(404).json({ error: "Doubt not found." });
     }
-    const doubt = db.prepare("SELECT * FROM doubts WHERE id = ?").get(doubtId);
-    const canRead = doubt && (
-      request.user.role === "admin" ||
-      doubt.user_id === request.user.id ||
-      doubt.status === "answered"
-    );
-    if (!canRead || !doubt.image_data) {
-      return response.status(404).json({ error: "Doubt not found." });
-    }
+    const image = await store.getDoubtImage(doubtId, request.user);
+    if (!image) return response.status(404).json({ error: "Doubt not found." });
     response.set("Cache-Control", "private, no-store");
     response.set("X-Content-Type-Options", "nosniff");
-    return response.type(doubt.image_mime_type).send(doubt.image_data);
+    return response.type(image.mimeType).send(image.data);
   });
 
-  app.post("/api/doubts/:doubtId/replies", requireAdmin, (request, response) => {
+  app.post("/api/doubts/:doubtId/replies", requireAdmin, async (request, response) => {
     const doubtId = Number(request.params.doubtId);
     const message = typeof request.body?.message === "string" ? request.body.message.trim() : "";
     if (!Number.isSafeInteger(doubtId) || doubtId < 1) {
@@ -1123,21 +1031,19 @@ function createApp(options = {}) {
     if (message.length < 2 || message.length > 5000) {
       return response.status(400).json({ error: "Enter a reply between 2 and 5000 characters." });
     }
-    const doubt = db.prepare("SELECT id FROM doubts WHERE id = ?").get(doubtId);
+    const doubt = await store.getDoubtById(doubtId);
     if (!doubt) return response.status(404).json({ error: "Doubt not found." });
 
-    const now = new Date().toISOString();
-    const saveReply = db.transaction(() => {
-      const result = db.prepare(`
-        INSERT INTO doubt_replies (doubt_id, user_id, message, created_at) VALUES (?, ?, ?, ?)
-      `).run(doubtId, request.user.id, message, now);
-      db.prepare("UPDATE doubts SET status = 'answered', updated_at = ? WHERE id = ?").run(now, doubtId);
-      return result.lastInsertRowid;
+    const id = await store.addDoubtReply({
+      doubtId,
+      userId: request.user.id,
+      message,
+      now: new Date().toISOString()
     });
-    return response.status(201).json({ id: saveReply() });
+    return response.status(201).json({ id });
   });
 
-  app.patch("/api/doubts/:doubtId", requireAdmin, (request, response) => {
+  app.patch("/api/doubts/:doubtId", requireAdmin, async (request, response) => {
     const doubtId = Number(request.params.doubtId);
     const status = request.body?.status;
     if (!Number.isSafeInteger(doubtId) || doubtId < 1) {
@@ -1146,20 +1052,16 @@ function createApp(options = {}) {
     if (status !== "pending" && status !== "answered") {
       return response.status(400).json({ error: "Choose a valid doubt status." });
     }
-    const doubt = db.prepare("SELECT id FROM doubts WHERE id = ?").get(doubtId);
+    const doubt = await store.getDoubtById(doubtId);
     if (!doubt) return response.status(404).json({ error: "Doubt not found." });
-    if (
-      status === "answered" &&
-      !db.prepare("SELECT 1 FROM doubt_replies WHERE doubt_id = ? LIMIT 1").get(doubtId)
-    ) {
+    if (status === "answered" && !(await store.hasDoubtReplies(doubtId))) {
       return response.status(409).json({ error: "Add an admin reply before marking this doubt answered." });
     }
-    db.prepare("UPDATE doubts SET status = ?, updated_at = ? WHERE id = ?")
-      .run(status, new Date().toISOString(), doubtId);
+    await store.updateDoubtStatus(doubtId, status, new Date().toISOString());
     return response.json({ ok: true });
   });
 
-  app.get("/api/courses", (request, response) => {
+  app.get("/api/courses", async (request, response) => {
     const query = String(request.query.q || "").trim().toLowerCase();
     const category = String(request.query.category || "").trim();
     const results = courses.filter((course) => {
@@ -1171,7 +1073,7 @@ function createApp(options = {}) {
     });
 
     const enrolledIds = request.user
-      ? new Set(getActiveEnrollments(db, request.user.id).map((row) => row.course_id))
+      ? new Set(await store.getActiveEnrollmentIds(request.user.id))
       : new Set();
     response.json({ courses: results.map((course) => ({ ...toPublicCourse(course), enrolled: enrolledIds.has(course.id) })) });
   });
@@ -1195,22 +1097,26 @@ function createApp(options = {}) {
 
       const passwordHash = await bcrypt.hash(password, 12);
       const createdAt = new Date().toISOString();
-      const initialCourseAccess = getRequireCourseConsent(db) ? "pending" : "approved";
-      let result;
+      const requireConsent = (await store.getMeta("require_course_consent")) === "1";
+      const initialCourseAccess = requireConsent ? "pending" : "approved";
+      let user;
       try {
-        result = db.prepare("INSERT INTO users (name, email, password_hash, created_at, course_access) VALUES (?, ?, ?, ?, ?)")
-          .run(name, email, passwordHash, createdAt, initialCourseAccess);
+        user = await store.createUser({
+          name,
+          email,
+          passwordHash,
+          createdAt,
+          courseAccess: initialCourseAccess
+        });
       } catch (error) {
-        if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+        if (error.code === "DUPLICATE_EMAIL") {
           return response.status(409).json({ error: "An account with that email already exists." });
         }
         throw error;
       }
 
-      issueSession(result.lastInsertRowid, response);
-      return response.status(201).json({
-        user: safeUser({ id: result.lastInsertRowid, name, email, role: "student", course_access: initialCourseAccess })
-      });
+      await issueSession(user.id, response);
+      return response.status(201).json({ user });
     } catch (error) {
       return next(error);
     }
@@ -1221,31 +1127,37 @@ function createApp(options = {}) {
       const body = request.body || {};
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
       const password = typeof body.password === "string" ? body.password : "";
-      const user = db.prepare("SELECT id, name, email, password_hash, role, course_access FROM users WHERE email = ?").get(email);
+      const user = await store.getUserByEmail(email);
       const valid = user ? await bcrypt.compare(password, user.password_hash) : false;
       if (!valid) return response.status(401).json({ error: "Email or password is incorrect." });
 
-      issueSession(user.id, response);
-      return response.json({ user: safeUser(user) });
+      await issueSession(user.id, response);
+      return response.json({
+        user: {
+          id: Number(user.id),
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          courseAccess: user.role === "admin" ? "approved" : (user.course_access || "approved")
+        }
+      });
     } catch (error) {
       return next(error);
     }
   });
 
-  app.post("/api/auth/logout", (request, response) => {
+  app.post("/api/auth/logout", async (request, response) => {
     if (request.sessionTokenHash) {
-      db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(request.sessionTokenHash);
+      await store.deleteSession(request.sessionTokenHash);
     }
     response.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
     return response.json({ ok: true });
   });
 
-  app.get("/api/me", (request, response) => {
+  app.get("/api/me", async (request, response) => {
     if (!request.user) return response.json({ user: null, courses: [] });
-    const enrolled = getActiveEnrollments(db, request.user.id);
-    const enrolledIds = new Set(enrolled.map((row) => row.course_id));
-    const progressRows = db.prepare("SELECT lesson_id FROM lesson_progress WHERE user_id = ?").all(request.user.id);
-    const completed = new Set(progressRows.map((row) => row.lesson_id));
+    const enrolledIds = new Set(await store.getActiveEnrollmentIds(request.user.id));
+    const completed = new Set(await store.getCompletedLessonIds(request.user.id));
     const myCourses = courses.filter((course) => enrolledIds.has(course.id)).map((course) => ({
       ...toPublicCourse(course),
       completedLessons: course.lessons.filter((lesson) => completed.has(lesson.id)).length
@@ -1253,32 +1165,27 @@ function createApp(options = {}) {
     return response.json({ user: request.user, courses: myCourses });
   });
 
-  app.get("/api/admin/users", requireAdmin, (request, response) => {
+  app.get("/api/admin/users", requireAdmin, async (request, response) => {
     response.set("Cache-Control", "private, no-store");
-    const rows = db.prepare(`
-      SELECT id, name, email, role, course_access, created_at
-      FROM users
-      ORDER BY role DESC, created_at DESC, id DESC
-    `).all();
+    const [consentValue, users] = await Promise.all([
+      store.getMeta("require_course_consent"),
+      store.listUsers()
+    ]);
     return response.json({
-      requireCourseConsent: getRequireCourseConsent(db),
-      users: rows.map((row) => ({
-        ...safeUser(row),
-        createdAt: row.created_at
-      }))
+      requireCourseConsent: consentValue === "1",
+      users
     });
   });
 
-  app.patch("/api/admin/settings/course-consent", requireAdmin, (request, response) => {
+  app.patch("/api/admin/settings/course-consent", requireAdmin, async (request, response) => {
     if (typeof request.body?.requireCourseConsent !== "boolean") {
       return response.status(400).json({ error: "Provide a valid consent setting." });
     }
-    const value = request.body.requireCourseConsent ? "1" : "0";
-    db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('require_course_consent', ?)").run(value);
+    await store.setMeta("require_course_consent", request.body.requireCourseConsent ? "1" : "0");
     return response.json({ requireCourseConsent: request.body.requireCourseConsent });
   });
 
-  app.patch("/api/admin/users/:userId/course-access", requireAdmin, (request, response) => {
+  app.patch("/api/admin/users/:userId/course-access", requireAdmin, async (request, response) => {
     const userId = Number(request.params.userId);
     const courseAccess = request.body?.courseAccess;
     if (!Number.isSafeInteger(userId) || userId < 1) {
@@ -1287,57 +1194,46 @@ function createApp(options = {}) {
     if (!["approved", "pending", "blocked"].includes(courseAccess)) {
       return response.status(400).json({ error: "Choose a valid course access status." });
     }
-    const target = db.prepare("SELECT id, name, email, role, course_access, created_at FROM users WHERE id = ?").get(userId);
+    const target = await store.getUserById(userId);
     if (!target) return response.status(404).json({ error: "User not found." });
     if (target.role === "admin") {
       return response.status(400).json({ error: "Administrator course access cannot be restricted." });
     }
-    db.prepare("UPDATE users SET course_access = ? WHERE id = ?").run(courseAccess, userId);
-    return response.json({
-      user: {
-        ...safeUser({ ...target, course_access: courseAccess }),
-        createdAt: target.created_at
-      }
-    });
+    const updatedUser = await store.updateUserCourseAccess(userId, courseAccess);
+    return response.json({ user: updatedUser });
   });
 
-  app.get("/api/courses/:courseId/lessons", requireCourseConsent, (request, response) => {
+  app.get("/api/courses/:courseId/lessons", requireCourseConsent, async (request, response) => {
     const course = findCourse(request.params.courseId);
     if (!course) return response.status(404).json({ error: "Course not found." });
-    if (!hasActiveEnrollment(db, request.user.id, course.id)) {
+    if (!(await store.hasActiveEnrollment(request.user.id, course.id))) {
       return response.status(403).json({ error: "Purchase this course to access its lessons." });
     }
 
-    const completed = new Set(db.prepare("SELECT lesson_id FROM lesson_progress WHERE user_id = ?")
-      .all(request.user.id).map((row) => row.lesson_id));
+    const completed = new Set(await store.getCompletedLessonIds(request.user.id));
     return response.json({
       course: toPublicCourse(course),
       lessons: course.lessons.map((lesson) => ({ ...lesson, completed: completed.has(lesson.id) }))
     });
   });
 
-  app.post("/api/lessons/:lessonId/complete", requireCourseConsent, (request, response) => {
+  app.post("/api/lessons/:lessonId/complete", requireCourseConsent, async (request, response) => {
     const course = courses.find((item) => item.lessons.some((lesson) => lesson.id === request.params.lessonId));
     if (!course) return response.status(404).json({ error: "Lesson not found." });
-    if (!hasActiveEnrollment(db, request.user.id, course.id)) {
+    if (!(await store.hasActiveEnrollment(request.user.id, course.id))) {
       return response.status(403).json({ error: "Purchase this course to update lesson progress." });
     }
 
-    db.prepare("INSERT OR IGNORE INTO lesson_progress (user_id, lesson_id, completed_at) VALUES (?, ?, ?)")
-      .run(request.user.id, request.params.lessonId, new Date().toISOString());
-    const total = course.lessons.length;
-    const completed = db.prepare(`
-      SELECT COUNT(*) AS count FROM lesson_progress
-      WHERE user_id = ? AND lesson_id IN (${course.lessons.map(() => "?").join(",")})
-    `).get(request.user.id, ...course.lessons.map((lesson) => lesson.id)).count;
-    return response.json({ completed: true, completedLessons: completed, totalLessons: total });
+    const lessonIds = course.lessons.map((lesson) => lesson.id);
+    const completed = await store.markLessonComplete(request.user.id, request.params.lessonId, lessonIds);
+    return response.json({ completed: true, completedLessons: completed, totalLessons: lessonIds.length });
   });
 
   app.post("/api/payments/order", requireCourseConsent, async (request, response, next) => {
     try {
       const course = findCourse(request.body?.courseId);
       if (!course) return response.status(404).json({ error: "Course not found." });
-      if (hasActiveEnrollment(db, request.user.id, course.id)) {
+      if (await store.hasActiveEnrollment(request.user.id, course.id)) {
         return response.status(409).json({ error: "You already have access to this course." });
       }
 
@@ -1357,10 +1253,13 @@ function createApp(options = {}) {
         notes: { courseId: course.id, userId: String(request.user.id) }
       });
 
-      db.prepare(`
-        INSERT INTO orders (gateway_order_id, user_id, course_id, amount_paise, status, created_at)
-        VALUES (?, ?, ?, ?, 'pending', ?)
-      `).run(order.id, request.user.id, course.id, amountPaise, new Date().toISOString());
+      await store.createOrder({
+        gatewayOrderId: order.id,
+        userId: request.user.id,
+        courseId: course.id,
+        amountPaise,
+        createdAt: new Date().toISOString()
+      });
 
       return response.status(201).json({
         orderId: order.id,
@@ -1381,8 +1280,7 @@ function createApp(options = {}) {
       if (![orderId, paymentId, signature].every((value) => typeof value === "string" && value.length > 0)) {
         return response.status(400).json({ error: "Payment verification details are incomplete." });
       }
-      const order = db.prepare("SELECT * FROM orders WHERE gateway_order_id = ? AND user_id = ?")
-        .get(orderId, request.user.id);
+      const order = await store.getOrderByGatewayId(orderId, request.user.id);
       if (!order) return response.status(404).json({ error: "Payment order not found." });
       if (order.status === "paid") return response.json({ ok: true, courseId: order.course_id });
       if (!process.env.RAZORPAY_KEY_SECRET) {
@@ -1407,7 +1305,7 @@ function createApp(options = {}) {
         return response.status(400).json({ error: "Payment has not been captured for this course order." });
       }
 
-      const recorded = recordCapturedPayment(db, orderId, paymentId, payment.amount, payment.currency);
+      const recorded = await recordCapturedPaymentWithStore(store, orderId, paymentId, payment.amount, payment.currency);
       if (!recorded) return response.status(400).json({ error: "Payment details do not match the course order." });
       return response.json({ ok: true, courseId: order.course_id });
     } catch (error) {
@@ -1442,6 +1340,26 @@ function createApp(options = {}) {
   return app;
 }
 
+async function recordCapturedPaymentWithStore(store, orderId, paymentId, amount, currency) {
+  const order = await store.getOrderByGatewayId(orderId);
+  if (!order || order.amount_paise !== amount || currency !== "INR") return false;
+  if (order.status === "paid") return order.payment_id === paymentId;
+  const course = findCourse(order.course_id);
+  if (!course) return false;
+  const enrolledAt = new Date();
+  const expiresAt = new Date(enrolledAt);
+  expiresAt.setUTCDate(expiresAt.getUTCDate() + COURSE_VALIDITY_DAYS);
+  await store.completeOrderAndEnroll({
+    orderId,
+    paymentId,
+    userId: order.user_id,
+    courseId: order.course_id,
+    enrolledAt: enrolledAt.toISOString(),
+    expiresAt: expiresAt.toISOString()
+  });
+  return true;
+}
+
 function recordCapturedPayment(db, orderId, paymentId, amount, currency) {
   const order = db.prepare("SELECT * FROM orders WHERE gateway_order_id = ?").get(orderId);
   if (!order || order.amount_paise !== amount || currency !== "INR") return false;
@@ -1473,7 +1391,7 @@ if (require.main === module) {
   const port = Number.parseInt(process.env.PORT, 10) || 3000;
   const host = process.env.HOST || "0.0.0.0";
   const server = app.listen(port, host, () => {
-    console.log(`The PCStudio is ready on http://${host}:${port} (PORT=${process.env.PORT || "default"})`);
+    console.log(`The PCStudio is ready on http://${host}:${port} (PORT=${process.env.PORT || "default"}, storage=${app.locals.store.kind})`);
   });
   server.on("error", (error) => {
     console.error("Server failed to start:", error);
