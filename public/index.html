@@ -8,10 +8,10 @@
   <title>The PCStudio — अपनी गति से सीखें</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="preconnect" href="https://www.youtube-nocookie.com">
-  <link rel="stylesheet" href="/style.css?v=14">
+  <link rel="stylesheet" href="/style.css?v=15">
   <script src="/config.js?v=4" defer></script>
-  <script src="/translations.js?v=10" defer></script>
-  <script src="/app.js?v=18" defer></script>
+  <script src="/translations.js?v=11" defer></script>
+  <script src="/app.js?v=19" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content" data-i18n="skip">मुख्य सामग्री पर जाएँ</a>
@@ -38,11 +38,29 @@
         </button>
         <button class="button button-quiet" id="sign-in-button" type="button" data-i18n="auth.signIn">साइन इन</button>
         <button class="button button-dark" id="get-started-button" type="button"><span data-i18n="auth.getStarted">शुरू करें</span> <span aria-hidden="true">↗</span></button>
-        <div class="account-chip" id="account-chip" hidden>
-          <span class="avatar" id="account-avatar" aria-hidden="true">L</span>
-          <span class="account-name" id="account-name"></span>
-          <button class="button button-quiet sign-out-button" id="change-password-open" type="button" data-i18n="password.changeOpen">पासवर्ड बदलें</button>
-          <button class="button button-quiet sign-out-button" id="sign-out-button" type="button" data-i18n="auth.signOut">साइन आउट</button>
+        <div class="account-chip account-menu-wrap" id="account-chip" hidden>
+          <button class="avatar-button" id="account-menu-toggle" type="button" aria-expanded="false" aria-controls="account-menu" aria-haspopup="menu" aria-label="प्रोफ़ाइल मेन्यू खोलें" data-i18n-aria-label="profile.openMenu">
+            <span class="avatar" id="account-avatar" aria-hidden="true">L</span>
+          </button>
+          <div class="account-menu" id="account-menu" role="menu" aria-label="आपकी प्रोफ़ाइल" data-i18n-aria-label="profile.title" hidden>
+            <div class="account-menu-header">
+              <span class="avatar account-menu-avatar" id="account-menu-avatar" aria-hidden="true">L</span>
+              <div class="account-menu-identity">
+                <strong id="account-name"></strong>
+                <span id="account-email"></span>
+                <div class="account-menu-badges">
+                  <span class="admin-access-badge is-approved" id="account-role-badge"></span>
+                  <span class="admin-access-badge is-approved" id="account-access-badge" hidden></span>
+                </div>
+              </div>
+            </div>
+            <div class="account-menu-actions">
+              <button class="account-menu-item" type="button" role="menuitem" data-action="my-learning" data-i18n="menu.myLearning">मेरी पढ़ाई</button>
+              <button class="account-menu-item" id="account-admin-link" type="button" role="menuitem" data-i18n="profile.manageUsers" hidden>यूज़र एक्सेस कंट्रोल</button>
+              <button class="account-menu-item" id="change-password-open" type="button" role="menuitem" data-i18n="password.changeOpen">पासवर्ड बदलें</button>
+              <button class="account-menu-item is-danger" id="sign-out-button" type="button" role="menuitem" data-i18n="auth.signOut">साइन आउट</button>
+            </div>
+          </div>
         </div>
       </div>
       <button class="menu-toggle" id="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" aria-label="नेविगेशन मेन्यू खोलें" data-i18n-aria-label="menu.open">

@@ -246,7 +246,14 @@
     signInButton: document.getElementById("sign-in-button"),
     getStartedButton: document.getElementById("get-started-button"),
     accountChip: document.getElementById("account-chip"),
+    accountMenuToggle: document.getElementById("account-menu-toggle"),
+    accountMenu: document.getElementById("account-menu"),
+    accountMenuAvatar: document.getElementById("account-menu-avatar"),
     accountName: document.getElementById("account-name"),
+    accountEmail: document.getElementById("account-email"),
+    accountRoleBadge: document.getElementById("account-role-badge"),
+    accountAccessBadge: document.getElementById("account-access-badge"),
+    accountAdminLink: document.getElementById("account-admin-link"),
     accountAvatar: document.getElementById("account-avatar"),
     signOutButton: document.getElementById("sign-out-button"),
     doubtGate: document.getElementById("doubt-auth-gate"),
@@ -673,19 +680,42 @@
     window.setTimeout(() => (mode === "register" ? elements.authName : elements.authEmail).focus(), 0);
   }
 
+  function closeAccountMenu() {
+    if (!elements.accountMenu || !elements.accountMenuToggle) return;
+    elements.accountMenu.hidden = true;
+    elements.accountMenuToggle.setAttribute("aria-expanded", "false");
+  }
+
   function updateAccountUI() {
     const signedIn = Boolean(state.user);
     elements.signInButton.hidden = signedIn;
     elements.getStartedButton.hidden = signedIn;
     elements.accountChip.hidden = !signedIn;
+    closeAccountMenu();
     renderDoubtAccess();
     renderVoiceAccess();
     renderVideoAccess();
     renderPdfAccess();
     renderCourseConsentUI();
     if (!signedIn) return;
+    const initials = getInitials(state.user.name);
+    const isAdmin = state.user.role === "admin";
     elements.accountName.textContent = state.user.name;
-    elements.accountAvatar.textContent = getInitials(state.user.name);
+    elements.accountEmail.textContent = state.user.email;
+    elements.accountAvatar.textContent = initials;
+    elements.accountMenuAvatar.textContent = initials;
+    elements.accountRoleBadge.textContent = t(isAdmin ? "adminAccess.adminRole" : "adminAccess.studentRole");
+    elements.accountRoleBadge.className = `admin-access-badge ${isAdmin ? "is-approved" : "is-pending"}`;
+    if (isAdmin) {
+      elements.accountAccessBadge.hidden = true;
+      elements.accountAdminLink.hidden = false;
+    } else {
+      const access = state.user.courseAccess || "approved";
+      elements.accountAccessBadge.hidden = false;
+      elements.accountAccessBadge.textContent = t(`adminAccess.${access}`);
+      elements.accountAccessBadge.className = `admin-access-badge is-${access}`;
+      elements.accountAdminLink.hidden = true;
+    }
     elements.learningIntro.textContent = t("learning.greeting", { name: state.user.name.split(/\s+/)[0] });
   }
 
@@ -3137,7 +3167,27 @@
   }
 
   function bindEvents() {
+    elements.accountMenuToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = elements.accountMenu.hidden;
+      elements.accountMenu.hidden = !willOpen;
+      elements.accountMenuToggle.setAttribute("aria-expanded", String(willOpen));
+    });
+    elements.accountAdminLink.addEventListener("click", () => {
+      closeAccountMenu();
+      document.getElementById("admin-access-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    elements.accountMenu.addEventListener("click", (event) => {
+      if (event.target.closest("[data-action='my-learning']")) closeAccountMenu();
+    });
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest(".account-menu-wrap")) closeAccountMenu();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeAccountMenu();
+    });
     elements.changePasswordOpen.addEventListener("click", () => {
+      closeAccountMenu();
       elements.changePasswordForm.reset();
       elements.changePasswordError.hidden = true;
       elements.changePasswordDialog.showModal();
