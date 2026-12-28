@@ -247,7 +247,8 @@
     getStartedButton: document.getElementById("get-started-button"),
     accountChip: document.getElementById("account-chip"),
     accountMenuToggle: document.getElementById("account-menu-toggle"),
-    accountMenu: document.getElementById("account-menu"),
+    accountMenu: document.getElementById("account-menu-dialog"),
+    accountGreeting: document.getElementById("account-greeting"),
     accountMenuAvatar: document.getElementById("account-menu-avatar"),
     accountName: document.getElementById("account-name"),
     accountEmail: document.getElementById("account-email"),
@@ -682,7 +683,7 @@
 
   function closeAccountMenu() {
     if (!elements.accountMenu || !elements.accountMenuToggle) return;
-    elements.accountMenu.hidden = true;
+    if (elements.accountMenu.open) elements.accountMenu.close();
     elements.accountMenuToggle.setAttribute("aria-expanded", "false");
   }
 
@@ -701,6 +702,9 @@
     const initials = getInitials(state.user.name);
     const isAdmin = state.user.role === "admin";
     elements.accountName.textContent = state.user.name;
+    if (elements.accountGreeting) {
+      elements.accountGreeting.textContent = t("profile.greeting", { name: state.user.name });
+    }
     elements.accountEmail.textContent = isAdmin
       ? "Founder/CEO · The PCStudio"
       : state.user.email;
@@ -3184,24 +3188,26 @@
   }
 
   function bindEvents() {
-    elements.accountMenuToggle.addEventListener("click", (event) => {
-      event.stopPropagation();
-      const willOpen = elements.accountMenu.hidden;
-      elements.accountMenu.hidden = !willOpen;
-      elements.accountMenuToggle.setAttribute("aria-expanded", String(willOpen));
+    elements.accountMenuToggle.addEventListener("click", () => {
+      if (!elements.accountMenu) return;
+      if (elements.accountMenu.open) {
+        closeAccountMenu();
+      } else {
+        elements.accountMenu.showModal();
+        elements.accountMenuToggle.setAttribute("aria-expanded", "true");
+      }
+    });
+    elements.accountMenu.addEventListener("click", (event) => {
+      if (event.target === elements.accountMenu || event.target.closest("[data-profile-jump]")) {
+        closeAccountMenu();
+      }
+    });
+    elements.accountMenu.addEventListener("close", () => {
+      elements.accountMenuToggle.setAttribute("aria-expanded", "false");
     });
     elements.accountAdminLink.addEventListener("click", () => {
       closeAccountMenu();
       document.getElementById("admin-access-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    elements.accountMenu.addEventListener("click", (event) => {
-      if (event.target.closest("[data-action='my-learning']")) closeAccountMenu();
-    });
-    document.addEventListener("click", (event) => {
-      if (!event.target.closest(".account-menu-wrap")) closeAccountMenu();
-    });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeAccountMenu();
     });
     elements.changePasswordOpen.addEventListener("click", () => {
       closeAccountMenu();
